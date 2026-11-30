@@ -153,21 +153,18 @@ abstract readonly class AbstractPluralSelect extends AbstractSelect
     }
 
     /**
-     * With an offset `#` shows value − offset, which a plain `{n}` cannot express.
-     * In flat variants it is therefore kept as `{n, plural, offset:N other {#}}`
-     * (valid ICU on its own) and turned back into `#` when the plural is rebuilt.
+     * `#` is the number formatted for the locale (value − offset). A plain `{n}` would
+     * show the raw value ("1000", "1.5"), so flat variants keep it as `{n, number}`
+     * and, with an offset, as `{n, plural, offset:N other {#}}` (valid ICU on its own).
+     * Both are turned back into `#` when the plural is rebuilt.
      */
     public function getAllVariants(array $cases = []): array
     {
-        if ($this->offset === 0) {
-            return parent::getAllVariants($cases);
-        }
-
         if ($this->isOffsetNumberOf($this)) {
             return [new Variant(new Types([$this]))]; // the stand-in itself is an atomic number
         }
 
-        $number = $this->offsetNumber();
+        $number = $this->offset === 0 ? Number::create($this->value) : $this->offsetNumber();
         $options = array_map(
             fn (Types $option): Types => $option->map(
                 fn (ICUTypeInterface $type): ICUTypeInterface => $type instanceof Variable && $type->value === $this->value ? $number : $type,
@@ -176,6 +173,17 @@ abstract readonly class AbstractPluralSelect extends AbstractSelect
         );
 
         return $this->variantsOf($options, $cases);
+    }
+
+    /**
+     * True for an element that stands for `#` of this plural in flat variants:
+     * the variable itself, `{n, number}` (no offset) or `{n, plural, offset:N other {#}}`.
+     */
+    public function isHash(ICUTypeInterface $type): bool
+    {
+        return ($type instanceof Variable && $type->value === $this->value)
+            || ($this->offset === 0 && $type instanceof Number && $type->value === $this->value && $type->isPlain())
+            || ($type instanceof self && $type->isOffsetNumberOf($this));
     }
 
     /**
@@ -204,8 +212,7 @@ abstract readonly class AbstractPluralSelect extends AbstractSelect
         $result = [];
 
         foreach ($option->types as $type) {
-            if (($type instanceof Variable && $type->value === $this->value)
-                || ($type instanceof self && $type->isOffsetNumberOf($this))) {
+            if ($this->isHash($type)) {
                 $result[] = new Variable('#');
             } elseif ($type instanceof Pattern && str_contains($type->value, '#')) {
                 // literal "#" that ended up here (e.g. moved by a rebuild) must be quoted

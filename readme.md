@@ -100,11 +100,11 @@ foreach ($cases->types as $variant) {
     echo (string) $variant, PHP_EOL;
 }
 // He liked 1 post.
-// He liked {count} posts.
+// He liked {count, number} posts.
 // She liked 1 post.
-// She liked {count} posts.
+// She liked {count, number} posts.
 // They liked 1 post.
-// They liked {count} posts.
+// They liked {count, number} posts.
 
 // 4. Rebuild from flat cases back into a structured Types tree
 $rebuilt = $parser->casesToTypes($cases);
@@ -385,11 +385,11 @@ foreach ($cases->types as $i => $variant) {
     echo "[$i] " . (string) $variant, PHP_EOL;
 }
 // [0] He liked 1 post.
-// [1] He liked {count} posts.
+// [1] He liked {count, number} posts.
 // [2] She liked 1 post.
-// [3] She liked {count} posts.
+// [3] She liked {count, number} posts.
 // [4] They liked 1 post.
-// [5] They liked {count} posts.
+// [5] They liked {count, number} posts.
 ```
 
 You can supply a custom key-maker to give variants meaningful names:
@@ -513,7 +513,9 @@ The library follows ICU4C / php-intl:
 - inside a nested `select` it is a literal character (`{n, plural, other {{g, select, other {#}}}}` prints `#`);
 - `{n}` cannot be used where `n` is also a plural argument (intl reports `U_ARGUMENT_TYPE_MISMATCH`), so rebuilt messages reference it as `{n, number}`;
 - a literal `#` moved into a plural option by a rebuild is quoted (`'#'`).
-- with `offset:N`, `#` shows *value − N*, which a plain `{n}` cannot express. Flat variants therefore keep it as
+- in flat variants `#` becomes `{n, number}`, which intl formats exactly like `#` (`1,000`, `1 000`, `1,5`
+  depending on the locale); a plain `{n}` would print the raw value (`1000`, `1.5`). Rebuilding turns it back into `#`;
+- with `offset:N`, `#` shows *value − N*, which `{n, number}` cannot express either. Flat variants therefore keep it as
   `{n, plural, offset:N other {#}}` — valid ICU on its own, so a variant formats exactly like its branch — and
   rebuilding turns it back into `#`:
 
@@ -1099,6 +1101,7 @@ composer coverage   # phpunit with a text coverage report (needs pcov or xdebug)
 - `typesToCases()` with a custom `$makeKey` now keys `Cases::$types` with the same keys as the variator (before, variants kept numeric keys and could not be rebuilt).
 - `#` inside a `select` nested in a plural is a literal (as in ICU/intl); before it was bound to the select variable.
 - `offset:N` survives `typesToCases()` → `casesToTypes()`.
+- `#` of a plural appears in flat variants as `{n, number}` instead of `{n}` (2.0.1), so a variant formats the number for the locale like the original.
 - `#` of a plural with `offset:N` appears in flat variants as `{n, plural, offset:N other {#}}` instead of `{n}`, so a variant formats with *value − N* like the original (before it showed the full value).
 - `Select::create()` without `other` throws `InvalidMessageException` instead of a PHP warning + `TypeError`.
 - `AbstractSelect::getOptions()` is public; new `withOptions()`, `mapOptions()`, `getDimension()`; `Plural`/`SelectOrdinal` share `AbstractPluralSelect`.

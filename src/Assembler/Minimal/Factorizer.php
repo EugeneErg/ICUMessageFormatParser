@@ -7,6 +7,7 @@ namespace EugeneErg\ICUMessageFormatParser\Assembler\Minimal;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\AbstractPluralSelect;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\AbstractSelect;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeInterface;
+use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Number;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Variable;
 
 use function array_slice;
@@ -76,7 +77,7 @@ final class Factorizer
      */
     private static function pluralNumberOf(ICUTypeInterface $token): string|null
     {
-        if ($token instanceof Variable) {
+        if ($token instanceof Variable || ($token instanceof Number && $token->isPlain())) {
             return $token->value;
         }
 

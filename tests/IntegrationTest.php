@@ -145,8 +145,8 @@ final class IntegrationTest extends TestCase
 
         $texts = array_map(static fn ($v) => (string) $v->types, $variants);
         $this->assertContains('1 item', $texts);
-        // '#' replaced by 'count' variable during create()
-        $this->assertContains('{count} items', $texts);
+        // '#' becomes the number formatted for the locale
+        $this->assertContains('{count, number} items', $texts);
     }
 
     #[Test]
@@ -181,16 +181,16 @@ final class IntegrationTest extends TestCase
     }
 
     #[Test]
-    public function pluralHashBecomesVariableInVariants(): void
+    public function pluralHashBecomesNumberInVariants(): void
     {
-        // Variable('#') inside plural options is replaced by Variable('count')
+        // Variable('#') inside plural options is bound to 'count' and flattened as {count, number}
         $p = Plural::create('count', [
             'one' => [new Pattern('1 item')],
             'other' => [new Variable('#'), new Pattern(' items')],
         ]);
         $variants = (new Types([$p]))->getAllVariants();
         $otherText = (string) $variants[count($variants) - 1]->types;
-        $this->assertStringContainsString('{count}', $otherText);
+        $this->assertStringContainsString('{count, number}', $otherText);
     }
 
     // -----------------------------------------------------------------------
