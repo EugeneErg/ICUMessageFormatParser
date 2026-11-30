@@ -70,8 +70,29 @@ abstract readonly class AbstractSelect implements ICUTypeInterface, ICUTypeVaria
 
     public function getAllVariants(array $cases = []): array
     {
+        return $this->variantsOf($this->getOptions(), $cases);
+    }
+
+    public function getAllVariables(): array
+    {
         $result = [];
-        $options = $this->getOptions();
+
+        foreach ($this->getOptions() as $option) {
+            $result[] = $option->getAllVariables();
+        }
+
+        return array_values(array_unique(array_merge(...$result)));
+    }
+
+    /**
+     * @param array<array-key, Types> $options
+     * @param array<string, array<string, string|string[]|null>> $cases
+     *
+     * @return Variant[]
+     */
+    protected function variantsOf(array $options, array $cases): array
+    {
+        $result = [];
         $other = $options[self::OTHER];
         unset($options[self::OTHER]);
 
@@ -92,17 +113,6 @@ abstract readonly class AbstractSelect implements ICUTypeInterface, ICUTypeVaria
         $result[] = $other->getAllVariants($subCases);
 
         return array_merge(...$result);
-    }
-
-    public function getAllVariables(): array
-    {
-        $result = [];
-
-        foreach ($this->getOptions() as $option) {
-            $result[] = $option->getAllVariables();
-        }
-
-        return array_values(array_unique(array_merge(...$result)));
     }
 
     abstract public static function getName(): string;

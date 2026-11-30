@@ -71,6 +71,19 @@ final class Factorizer
     }
 
     /**
+     * Variable shown by `#` of a plural: the variable itself, or the
+     * `{n, plural, offset:N other {#}}` stand-in used when the plural has an offset.
+     */
+    private static function pluralNumberOf(ICUTypeInterface $token): string|null
+    {
+        if ($token instanceof Variable) {
+            return $token->value;
+        }
+
+        return $token instanceof AbstractPluralSelect && $token->isOffsetNumberOf($token) ? $token->value : null;
+    }
+
+    /**
      * @param list<Row> $rows
      * @param list<string> $dimensions
      *
@@ -238,7 +251,7 @@ final class Factorizer
                     ? array_slice($row->tokens, $cut)
                     : array_slice($row->tokens, 0, count($row->tokens) - $cut);
 
-                if ($pluralVariable !== null && $this->containsVariable($tokens, $pluralVariable)) {
+                if ($pluralVariable !== null && $this->containsPluralNumber($tokens, $pluralVariable)) {
                     return null; // `#` would leave its plural
                 }
 
@@ -406,7 +419,9 @@ final class Factorizer
         for ($i = 0; $i < $length; ++$i) {
             $token = $sequences[0][$i];
 
-            if ($token instanceof Variable && isset($this->pluralVariables[$token->value])) {
+            $number = self::pluralNumberOf($token);
+
+            if ($number !== null && isset($this->pluralVariables[$number])) {
                 return $i; // keep `#` inside its plural
             }
 
@@ -433,10 +448,10 @@ final class Factorizer
     /**
      * @param array<ICUTypeInterface> $tokens
      */
-    private function containsVariable(array $tokens, string $variable): bool
+    private function containsPluralNumber(array $tokens, string $variable): bool
     {
         foreach ($tokens as $token) {
-            if ($token instanceof Variable && $token->value === $variable) {
+            if (self::pluralNumberOf($token) === $variable) {
                 return true;
             }
         }

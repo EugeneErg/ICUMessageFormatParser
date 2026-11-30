@@ -38,6 +38,10 @@ final class MessageCorpus
 
         yield 'typed arguments' => ['{count, plural, one {# file} other {# files}} of {size, number, ::compact-short} on {d, date, short}'];
 
+        yield 'plural with offset' => ['{n, plural, offset:1 =0 {nobody} =1 {only you} one {you and # other} other {you and # others}}'];
+
+        yield 'selectordinal with offset' => ['{n, selectordinal, offset:1 one {#st} other {#th}} and {g, select, f {her} other {him}}'];
+
         yield 'quoted text' => ["{n, plural, one {'{'#'}'} other {it''s #}}"];
     }
 
