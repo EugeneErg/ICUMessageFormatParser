@@ -78,6 +78,14 @@ final readonly class Number implements ICUTypeInterface, ICUTypeVariableInterfac
         return new Message(...$messageArgs);
     }
 
+    /**
+     * `{n, number}` without any format: the same text as `#` of a plural without offset.
+     */
+    public function isPlain(): bool
+    {
+        return (string) $this->options === '';
+    }
+
     public function getAllVariants(array $cases = []): array
     {
         return [new Variant(types: new Types([$this]))];

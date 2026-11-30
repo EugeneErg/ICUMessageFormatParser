@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tests\DataTransferObjects;
 
 use EugeneErg\ICUMessageFormatParser\Assembler\TreeCasesAssembler;
+use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Number;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Pattern;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Plural;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\SelectOrdinal;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Types;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Variable;
 use EugeneErg\ICUMessageFormatParser\Parser;
+use NumberFormatter;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -59,11 +61,34 @@ final class OffsetVariantsTest extends TestCase
     }
 
     #[Test]
-    public function withoutOffsetTheVariantUsesThePlainVariable(): void
+    public function withoutOffsetTheVariantUsesTheNumber(): void
     {
         $variants = (new Parser())->parse('{n, plural, one {# item} other {# items}}')->getAllVariants();
 
-        $this->assertSame('{n} items', (string) $variants[1]->types);
+        $this->assertSame('{n, number} items', (string) $variants[1]->types);
+    }
+
+    #[RequiresPhpExtension('intl')]
+    #[Test]
+    public function standaloneVariantFormatsTheNumberForTheLocale(): void
+    {
+        $variants = (new Parser())->parse('{n, plural, one {# item} other {# items}}')->getAllVariants();
+
+        $this->assertSame('1,000 items', msgfmt_format_message('en', (string) $variants[1]->types, ['n' => 1000]));
+        $russian = new NumberFormatter('ru', NumberFormatter::DECIMAL); // a no-break space separates thousands
+        $this->assertSame($russian->format(1000) . ' items', msgfmt_format_message('ru', (string) $variants[1]->types, ['n' => 1000]));
+        $this->assertSame('1,5 items', msgfmt_format_message('ru', (string) $variants[1]->types, ['n' => 1.5]));
+    }
+
+    #[Test]
+    public function explicitNumberInsideAPluralWithOffsetStaysExplicit(): void
+    {
+        $message = '{n, plural, offset:1 other {{n, number} people, # others}}';
+
+        $this->assertSame($message, (string) (new Parser())->parse($message));
+        $this->assertFalse(Plural::create('n', ['offset' => 1, 'other' => []])->isHash(Number::create('n')));
+        $this->assertTrue(Plural::create('n', ['other' => []])->isHash(Number::create('n')));
+        $this->assertFalse(Plural::create('n', ['other' => []])->isHash(Number::create('n', ['::', 'percent'])));
     }
 
     #[Test]
