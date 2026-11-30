@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace EugeneErg\ICUMessageFormatParser\DataTransferObjects;
 
+use EugeneErg\ICUMessageFormatParser\Exceptions\InvalidMessageException;
+
+use function is_array;
+
 final readonly class Select extends AbstractSelect
 {
     /**
-     * @param Types[] ...$options
+     * @param array<array-key, Types> $options
      */
     public function __construct(string $value, public Types $other, public array $options)
     {
@@ -30,31 +34,48 @@ final readonly class Select extends AbstractSelect
         return 'select';
     }
 
+    /**
+     * `#` has no special meaning inside a select (ICU replaces it only directly
+     * inside a plural/selectordinal sub-message), so it is kept as literal text.
+     */
     public static function create(string $value, array $options = []): self
     {
-        $other = $options['other'];
-        unset($options['other']);
+        $types = [];
 
-        return new self(
-            $value,
-            (new Types($other))->replaceVariableName('#', $value),
-            array_map(static fn (array $option) => (new Types($option))->replaceVariableName('#', $value), $options),
-        );
+        foreach ($options as $key => $option) {
+            if (!is_array($option)) {
+                throw InvalidMessageException::invalidOption((string) $key);
+            }
+
+            $types[$key] = Types::fromList($option, (string) $key)->literalHash();
+        }
+
+        if (!isset($types[self::OTHER])) {
+            throw InvalidMessageException::missingOther(self::getName(), $value);
+        }
+
+        $other = $types[self::OTHER];
+        unset($types[self::OTHER]);
+
+        return new self($value, $other, $types);
     }
 
-    public function replaceRecursive(array $replace): self
+    public function withOptions(array $options): static
     {
-        return new self(
-            $this->value,
-            $this->other->replaceRecursive($replace),
-            array_map(static fn (Types $types) => $types->replaceRecursive($replace), $this->options),
-        );
+        if (!isset($options[self::OTHER])) {
+            throw InvalidMessageException::missingOther(self::getName(), $this->value);
+        }
+
+        $other = $options[self::OTHER];
+        unset($options[self::OTHER]);
+
+        return new self($this->value, $other, $options);
     }
 
-    protected function getOptions(): array
+    public function getOptions(): array
     {
         $result = $this->options;
-        $result['other'] = $this->other;
+        $result[self::OTHER] = $this->other;
 
         return $result;
     }

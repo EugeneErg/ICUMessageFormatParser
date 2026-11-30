@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\DataTransferObjects\Number;
 
+use BackedEnum;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Number\Currency;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Number\DecimalSeparator;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Number\Format;
@@ -36,12 +37,17 @@ final class SkeletonTest extends TestCase
     {
         $tokens = (array) preg_split('/\\s+/', trim($skeleton));
 
-        return Skeleton::createFromOptions(array_values(array_filter($tokens)));
+        return Skeleton::createFromOptions(array_values(array_filter($tokens, static fn ($t): bool => $t !== '' && $t !== false)));
     }
 
     private static function assertRoundtrip(string $input, string $expected, string $msg = ''): void
     {
-        self::assertSame($expected, (string) self::parse($input), $msg ?: "Roundtrip: \"{$input}\"");
+        self::assertSame($expected, (string) self::parse($input), $msg !== '' ? $msg : "Roundtrip: \"{$input}\"");
+    }
+
+    private static function assertEnumValue(string $expected, BackedEnum $case): void
+    {
+        self::assertSame($expected, $case->value);
     }
 
     #[Test]
@@ -89,12 +95,12 @@ final class SkeletonTest extends TestCase
     #[Test]
     public function formatEnumValues(): void
     {
-        $this->assertSame('', Format::Decimal->value);
-        $this->assertSame('integer', Format::Integer->value);
-        $this->assertSame('percent', Format::Percent->value);
-        $this->assertSame('permille', Format::Permille->value);
-        $this->assertSame('base-unit', Format::BaseUnit->value);
-        $this->assertSame('scientific', Format::Scientific->value);
+        self::assertEnumValue('', Format::Decimal);
+        self::assertEnumValue('integer', Format::Integer);
+        self::assertEnumValue('percent', Format::Percent);
+        self::assertEnumValue('permille', Format::Permille);
+        self::assertEnumValue('base-unit', Format::BaseUnit);
+        self::assertEnumValue('scientific', Format::Scientific);
     }
 
     #[Test]
@@ -232,15 +238,15 @@ final class SkeletonTest extends TestCase
     #[Test]
     public function signEnumValues(): void
     {
-        $this->assertSame('sign-auto', Sign::Auto->value);
-        $this->assertSame('sign-always', Sign::Always->value);
-        $this->assertSame('sign-never', Sign::Never->value);
-        $this->assertSame('sign-accounting', Sign::Accounting->value);
-        $this->assertSame('sign-accounting-always', Sign::AccountingAlways->value);
-        $this->assertSame('sign-except-zero', Sign::ExceptZero->value);
-        $this->assertSame('sign-accounting-except-zero', Sign::AccountingExceptZero->value);
-        $this->assertSame('sign-negative', Sign::Negative->value);
-        $this->assertSame('sign-accounting-negative', Sign::AccountingNegative->value);
+        self::assertEnumValue('sign-auto', Sign::Auto);
+        self::assertEnumValue('sign-always', Sign::Always);
+        self::assertEnumValue('sign-never', Sign::Never);
+        self::assertEnumValue('sign-accounting', Sign::Accounting);
+        self::assertEnumValue('sign-accounting-always', Sign::AccountingAlways);
+        self::assertEnumValue('sign-except-zero', Sign::ExceptZero);
+        self::assertEnumValue('sign-accounting-except-zero', Sign::AccountingExceptZero);
+        self::assertEnumValue('sign-negative', Sign::Negative);
+        self::assertEnumValue('sign-accounting-negative', Sign::AccountingNegative);
     }
 
     #[DataProvider('provideUnitWidthRoundtripCases')]
@@ -287,10 +293,10 @@ final class SkeletonTest extends TestCase
     #[Test]
     public function precisionEnumValues(): void
     {
-        $this->assertSame('precision-integer', Precision::Integer->value);
-        $this->assertSame('precision-unlimited', Precision::Unlimited->value);
-        $this->assertSame('precision-currency-standard', Precision::CurrencyStandard->value);
-        $this->assertSame('precision-currency-cash', Precision::CurrencyCash->value);
+        self::assertEnumValue('precision-integer', Precision::Integer);
+        self::assertEnumValue('precision-unlimited', Precision::Unlimited);
+        self::assertEnumValue('precision-currency-standard', Precision::CurrencyStandard);
+        self::assertEnumValue('precision-currency-cash', Precision::CurrencyCash);
     }
 
     #[DataProvider('provideFractionPrecisionRoundtripCases')]
@@ -455,11 +461,11 @@ final class SkeletonTest extends TestCase
     #[Test]
     public function groupingEnumValues(): void
     {
-        $this->assertSame('group-off', Grouping::Off->value);
-        $this->assertSame('group-min2', Grouping::Min2->value);
-        $this->assertSame('group-auto', Grouping::Auto->value);
-        $this->assertSame('group-on-aligned', Grouping::OnAligned->value);
-        $this->assertSame('group-thousands', Grouping::Thousands->value);
+        self::assertEnumValue('group-off', Grouping::Off);
+        self::assertEnumValue('group-min2', Grouping::Min2);
+        self::assertEnumValue('group-auto', Grouping::Auto);
+        self::assertEnumValue('group-on-aligned', Grouping::OnAligned);
+        self::assertEnumValue('group-thousands', Grouping::Thousands);
     }
 
     #[DataProvider('provideScaleRoundtripCases')]
@@ -570,14 +576,14 @@ final class SkeletonTest extends TestCase
     #[Test]
     public function roundingModeEnumValues(): void
     {
-        $this->assertSame('rounding-mode-ceiling', RoundingMode::Ceiling->value);
-        $this->assertSame('rounding-mode-floor', RoundingMode::Floor->value);
-        $this->assertSame('rounding-mode-down', RoundingMode::Down->value);
-        $this->assertSame('rounding-mode-up', RoundingMode::Up->value);
-        $this->assertSame('rounding-mode-half-even', RoundingMode::HalfEven->value);
-        $this->assertSame('rounding-mode-half-down', RoundingMode::HalfDown->value);
-        $this->assertSame('rounding-mode-half-up', RoundingMode::HalfUp->value);
-        $this->assertSame('rounding-mode-unnecessary', RoundingMode::Unnecessary->value);
+        self::assertEnumValue('rounding-mode-ceiling', RoundingMode::Ceiling);
+        self::assertEnumValue('rounding-mode-floor', RoundingMode::Floor);
+        self::assertEnumValue('rounding-mode-down', RoundingMode::Down);
+        self::assertEnumValue('rounding-mode-up', RoundingMode::Up);
+        self::assertEnumValue('rounding-mode-half-even', RoundingMode::HalfEven);
+        self::assertEnumValue('rounding-mode-half-down', RoundingMode::HalfDown);
+        self::assertEnumValue('rounding-mode-half-up', RoundingMode::HalfUp);
+        self::assertEnumValue('rounding-mode-unnecessary', RoundingMode::Unnecessary);
     }
 
     #[DataProvider('provideDecimalSeparatorRoundtripCases')]
@@ -601,8 +607,8 @@ final class SkeletonTest extends TestCase
     #[Test]
     public function decimalSeparatorEnumValues(): void
     {
-        $this->assertSame('decimal-auto', DecimalSeparator::Auto->value);
-        $this->assertSame('decimal-always', DecimalSeparator::Always->value);
+        self::assertEnumValue('decimal-auto', DecimalSeparator::Auto);
+        self::assertEnumValue('decimal-always', DecimalSeparator::Always);
     }
 
     #[DataProvider('provideNumberingSystemRoundtripCases')]
@@ -803,8 +809,7 @@ final class SkeletonTest extends TestCase
     public function dotConcisePrecisionToken(): void
     {
         // '.' = PrecisionFraction(0, 0)
-        $sk = Skeleton::createFromOptions(['.']);
-        // '.' precision serialises as '.' token; verify via roundtrip
+        $this->assertSame('::.', (string) Skeleton::createFromOptions(['.']));
         $this->assertSame('{n, number, ::.}', (string) (new Parser())->parse('{n, number, ::.}'));
     }
 

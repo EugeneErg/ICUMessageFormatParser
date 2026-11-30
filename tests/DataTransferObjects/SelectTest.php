@@ -58,8 +58,7 @@ final class SelectTest extends TestCase
     public function replaceRecursive(): void
     {
         $s = $this->makeSelect();
-        $replaced = $s->replaceRecursive([]);
-        $this->assertInstanceOf(Select::class, $replaced);
+        $this->assertSame((string) $s, (string) $s->replaceRecursive([]));
     }
 
     #[Test]

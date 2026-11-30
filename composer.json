@@ -1,7 +1,17 @@
 {
   "name": "eugene-erg/icu-message-format-parser",
-  "description": "ICU Message Format parser",
+  "description": "ICU MessageFormat parser: typed AST, flattening into variants and compact rebuilding",
   "type": "library",
+  "keywords": [
+    "icu",
+    "messageformat",
+    "i18n",
+    "l10n",
+    "plural",
+    "select",
+    "translation",
+    "parser"
+  ],
   "license": "MIT",
   "autoload": {
     "psr-4": {
@@ -10,7 +20,8 @@
   },
   "autoload-dev": {
     "psr-4": {
-      "Tests\\": "tests/"
+      "Tests\\": "tests/",
+      "EugeneErg\\ICUMessageFormatParser\\Tests\\": "tests/Internal/"
     }
   },
   "require": {
@@ -18,8 +29,33 @@
     "eugene-erg/string-parser": "^1.0"
   },
   "require-dev": {
-    "phpunit/phpunit": "^12.5",
-    "friendsofphp/php-cs-fixer": "^3.95",
-    "phpstan/phpstan": "^2.1"
+    "laravel/pint": "^1.32",
+    "phpstan/extension-installer": "^1.4",
+    "phpstan/phpstan": "^2.1",
+    "phpstan/phpstan-deprecation-rules": "^2.0",
+    "phpstan/phpstan-phpunit": "^2.1",
+    "phpstan/phpstan-strict-rules": "^2.1",
+    "phpunit/phpunit": "^12.5"
+  },
+  "suggest": {
+    "ext-intl": "Required by Verification\\EquivalenceChecker to compare messages"
+  },
+  "scripts": {
+    "lint": "pint --test",
+    "fix": "pint",
+    "analyse": "phpstan analyse --memory-limit=1G",
+    "test": "phpunit",
+    "coverage": "XDEBUG_MODE=coverage phpunit --coverage-text --coverage-filter src",
+    "check": [
+      "@lint",
+      "@analyse",
+      "@test"
+    ]
+  },
+  "config": {
+    "allow-plugins": {
+      "phpstan/extension-installer": true
+    },
+    "sort-packages": true
   }
 }

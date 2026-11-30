@@ -30,9 +30,6 @@ use PHPUnit\Framework\TestCase;
  */
 final class ParserTest extends TestCase
 {
-    /**
-     * @phpstan-ignore-next-line
-     */
     private Parser $parser;
 
     protected function setUp(): void
@@ -559,7 +556,7 @@ final class ParserTest extends TestCase
         $input = "{d, date, prefix 'quoted'}";
         $types = $this->parser->parse($input);
         // Should parse without error and produce some output
-        $this->assertNotEmpty((string) $types);
+        $this->assertNotSame('', (string) $types);
     }
 
     // -----------------------------------------------------------------------

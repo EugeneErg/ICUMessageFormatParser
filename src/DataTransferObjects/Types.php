@@ -5,8 +5,13 @@ declare(strict_types=1);
 namespace EugeneErg\ICUMessageFormatParser\DataTransferObjects;
 
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeInterface;
+use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeMergeInterface;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeVariableInterface;
+use EugeneErg\ICUMessageFormatParser\Exceptions\InvalidMessageException;
 use Stringable;
+
+use const PREG_SPLIT_DELIM_CAPTURE;
+use const PREG_SPLIT_NO_EMPTY;
 
 final readonly class Types implements Stringable
 {
@@ -20,6 +25,40 @@ final readonly class Types implements Stringable
     public function __toString(): string
     {
         return implode('', $this->types);
+    }
+
+    /**
+     * Splits text into pieces where every "#" is a piece of its own.
+     *
+     * @return list<string>
+     */
+    public static function splitHash(string $text): array
+    {
+        $pieces = preg_split('/(#)/', $text, -1, PREG_SPLIT_DELIM_CAPTURE|PREG_SPLIT_NO_EMPTY);
+
+        return $pieces === false ? [$text] : $pieces;
+    }
+
+    /**
+     * Builds Types from untrusted input (e.g. options passed to create()).
+     *
+     * @param array<mixed> $items
+     *
+     * @throws InvalidMessageException
+     */
+    public static function fromList(array $items, string $context): self
+    {
+        $types = [];
+
+        foreach ($items as $item) {
+            if (!$item instanceof ICUTypeInterface) {
+                throw InvalidMessageException::invalidOption($context);
+            }
+
+            $types[] = $item;
+        }
+
+        return new self($types);
     }
 
     /**
@@ -67,7 +106,7 @@ final readonly class Types implements Stringable
             $result[] = $type->getAllVariables();
         }
 
-        return array_unique(array_merge(...$result));
+        return array_values(array_unique(array_merge([], ...$result)));
     }
 
     /**
@@ -118,7 +157,9 @@ final readonly class Types implements Stringable
     }
 
     /**
-     * @param Types[] $replace
+     * Replaces leaf patterns whose value is a key of $replace with the given types.
+     *
+     * @param array<array-key, Types> $replace
      */
     public function replaceRecursive(array $replace): self
     {
@@ -140,6 +181,144 @@ final readonly class Types implements Stringable
             }
 
             $result[] = $type;
+        }
+
+        return new self($result);
+    }
+
+    public function isEmpty(): bool
+    {
+        return $this->types === [];
+    }
+
+    /**
+     * Applies $callback to every element, descending into select/plural options.
+     *
+     * @param callable(ICUTypeInterface): ICUTypeInterface $callback
+     */
+    public function mapDeep(callable $callback): self
+    {
+        return $this->map(static fn (ICUTypeInterface $type): ICUTypeInterface => $callback(
+            $type instanceof AbstractSelect
+                ? $type->mapOptions(static fn (Types $types): Types => $types->mapDeep($callback))
+                : $type,
+        ));
+    }
+
+    /**
+     * Merges adjacent literal elements of the same kind (Pattern+Pattern, Text+Text).
+     */
+    public function normalize(): self
+    {
+        $result = [];
+
+        foreach ($this->types as $type) {
+            $last = $result === [] ? null : $result[array_key_last($result)];
+
+            if ($last instanceof ICUTypeMergeInterface && $type::class === $last::class) {
+                array_pop($result);
+                array_push($result, ...$last->merge($type));
+
+                continue;
+            }
+
+            $result[] = $type;
+        }
+
+        return new self($result);
+    }
+
+    /**
+     * Turns the top-level `#` (and unquoted `#` in patterns) into the plural variable.
+     */
+    public function bindHash(string $variable): self
+    {
+        $result = [];
+
+        foreach ($this->types as $type) {
+            if ($type instanceof Variable && $type->value === '#') {
+                $result[] = new Variable($variable);
+            } elseif ($type instanceof Pattern && str_contains($type->value, '#')) {
+                foreach (self::splitHash($type->value) as $piece) {
+                    $result[] = $piece === '#' ? new Variable($variable) : new Pattern($piece);
+                }
+            } else {
+                $result[] = $type;
+            }
+        }
+
+        return new self($result);
+    }
+
+    /**
+     * Turns top-level `#` variables into literal text.
+     */
+    public function literalHash(): self
+    {
+        return $this->map(
+            static fn (ICUTypeInterface $type): ICUTypeInterface => $type instanceof Variable && $type->value === '#'
+                ? new Pattern('#')
+                : $type,
+        )->normalize();
+    }
+
+    /**
+     * All select/plural/selectordinal arguments of the tree keyed by their dimension.
+     * The first occurrence wins.
+     *
+     * @return array<string, AbstractSelect>
+     */
+    public function getSelectors(): array
+    {
+        $result = [];
+
+        foreach ($this->types as $type) {
+            if ($type instanceof AbstractSelect) {
+                $result[$type->getDimension()] ??= $type;
+
+                foreach ($type->getOptions() as $option) {
+                    $result += $option->getSelectors();
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * php-intl rejects a plain `{n}` when `n` is also a plural/selectordinal argument
+     * (U_ARGUMENT_TYPE_MISMATCH). Such references outside the `#` position are
+     * rewritten to `{n, number}`.
+     */
+    public function withNumericPluralArguments(): self
+    {
+        $names = [];
+
+        foreach ($this->getSelectors() as $selector) {
+            if ($selector instanceof AbstractPluralSelect) {
+                $names[$selector->value] = true;
+            }
+        }
+
+        return $names === [] ? $this : $this->numerify($names, null);
+    }
+
+    /**
+     * @param array<string, true> $names
+     */
+    private function numerify(array $names, string|null $hashOwner): self
+    {
+        $result = [];
+
+        foreach ($this->types as $type) {
+            if ($type instanceof Variable && isset($names[$type->value]) && $type->value !== $hashOwner) {
+                $result[] = Number::create($type->value);
+            } elseif ($type instanceof AbstractSelect) {
+                $owner = $type instanceof AbstractPluralSelect ? $type->value : null;
+                $result[] = $type->mapOptions(static fn (Types $types): Types => $types->numerify($names, $owner));
+            } else {
+                $result[] = $type;
+            }
         }
 
         return new self($result);

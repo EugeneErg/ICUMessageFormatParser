@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace EugeneErg\ICUMessageFormatParser;
 
+use EugeneErg\ICUMessageFormatParser\Assembler\CasesAssemblerInterface;
+use EugeneErg\ICUMessageFormatParser\Assembler\MinimalCasesAssembler;
+use EugeneErg\ICUMessageFormatParser\Assembler\VariatorBuilder;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\AbstractSelect;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Cases;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeInterface;
@@ -21,16 +24,17 @@ use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Time;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Types;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Variable;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Variant;
+use EugeneErg\ICUMessageFormatParser\Exceptions\InvalidMessageException;
 use EugeneErg\StringParser\DataTransferObjects\Result;
 use EugeneErg\StringParser\DataTransferObjects\Root;
 use EugeneErg\StringParser\DataTransferObjects\Value;
+use EugeneErg\StringParser\Parser as StringParser;
 use LogicException;
+use UnexpectedValueException;
 
-use function array_key_exists;
 use function assert;
 use function count;
 use function in_array;
-use function is_string;
 
 readonly class Parser
 {
@@ -59,11 +63,17 @@ readonly class Parser
      */
     private const OFFSET_TYPES = ['plural', 'selectordinal'];
 
+    private Root $grammar;
+
+    private VariatorBuilder $variatorBuilder;
+
     /**
-     * @param array<string, class-string<ICUTypeInterface>> $classes
+     * @param string $parserPath grammar file returning a StringParser Root (loaded once)
+     * @param array<string, class-string<ICUTypeInterface>> $classes argument type => class
+     * @param CasesAssemblerInterface $assembler default strategy of casesToTypes()
      */
     public function __construct(
-        private string $parserPath = __DIR__ . '/../Template.php',
+        string $parserPath = __DIR__ . '/../Template.php',
         private array $classes = [
             self::PATTERN => Pattern::class,
             self::VARIABLE => Variable::class,
@@ -78,7 +88,27 @@ readonly class Parser
             'ordinal' => Ordinal::class,
             'duration' => Duration::class,
         ],
+        private CasesAssemblerInterface $assembler = new MinimalCasesAssembler(),
     ) {
+        $this->grammar = self::loadGrammar($parserPath);
+        $selectClasses = array_filter(
+            $classes,
+            static fn (string $class): bool => is_subclass_of($class, AbstractSelect::class),
+        );
+
+        /** @var array<string, class-string<AbstractSelect>> $selectClasses */
+        $this->variatorBuilder = new VariatorBuilder($selectClasses);
+    }
+
+    private static function loadGrammar(string $path): Root
+    {
+        $root = require $path;
+
+        if (!$root instanceof Root) {
+            throw new UnexpectedValueException('Grammar file "' . $path . '" must return ' . Root::class . '.');
+        }
+
+        return $root;
     }
 
     public function parse(string $formatMessage): Types
@@ -88,49 +118,52 @@ readonly class Parser
         return new Types($this->parsePattern($structure->children));
     }
 
+    /**
+     * Escapes plain text so that it is read literally (braces and apostrophes).
+     */
     public function quote(string $text): string
     {
         return (string) preg_replace(['{\'}', '{[{}]+}'], ['\'\'', '\'$0\''], $text);
     }
 
     /**
+     * Flattens every branch of the message into a linear variant.
+     *
      * @param (callable(Variant, string): string)|null $makeKey
      */
     public function typesToCases(Types $types, callable|null $makeKey = null): Cases
     {
         $variants = $types->getAllVariants();
         $cases = [];
+        $variantTypes = [];
 
         foreach ($variants as $intKey => $variant) {
             $key = $makeKey === null ? (string) $intKey : $makeKey($variant, (string) $intKey);
             $cases[$key] = $variant->cases;
+            $variantTypes[$key] = $variant->types;
         }
 
         return new Cases(
-            array_column($variants, 'types'),
-            new Types([$this->createFromCases($cases)]),
+            $variantTypes,
+            $this->variatorBuilder->build($cases, $types->getSelectors()),
         );
     }
 
-    public function casesToTypes(Cases $cases): Types
-    {
-        return $cases->variator->replaceRecursive($cases->types);
-    }
-
     /**
-     * @param ICUTypeInterface[][] $options
+     * Builds one message from (possibly edited or translated) variants.
      */
-    private function createFromName(string $name, string $value, array $options): ICUTypeInterface
+    public function casesToTypes(Cases $cases, CasesAssemblerInterface|null $assembler = null): Types
     {
-        return $this->classes[$name]::create($value, $options);
+        return ($assembler ?? $this->assembler)->assemble($cases);
     }
 
     private function getStructure(string $formatMessage): Result
     {
-        $root = require $this->parserPath;
-        assert($root instanceof Root);
-
-        return (new \EugeneErg\StringParser\Parser())->parse($root, $formatMessage);
+        try {
+            return (new StringParser())->parse($this->grammar, $formatMessage);
+        } catch (LogicException $exception) {
+            throw InvalidMessageException::syntax($formatMessage, $exception);
+        }
     }
 
     /**
@@ -197,12 +230,14 @@ readonly class Parser
             return $this->createClass($children[1]->value, $children[0]->value, $opts);
         }
 
-        throw new LogicException('Unexpected structure.');
+        throw InvalidMessageException::unexpectedStructure();
     }
 
     private function createClass(string $type, string $value, Result|null $options = null): ICUTypeInterface
     {
-        return $this->classes[$type]::create($value, $options === null ? [] : $this->parseOptions($options, $type));
+        $class = $this->classes[$type] ?? throw InvalidMessageException::unknownType($type);
+
+        return $class::create($value, $options === null ? [] : $this->parseOptions($options, $type));
     }
 
     /**
@@ -214,7 +249,7 @@ readonly class Parser
             self::SKELETON => $this->getSkeletonOptions($options->children),
             self::NESTED => $this->getNestedOptions($options->children, $type),
             self::PATTERN => $this->getTemplateOptions($options->children),
-            default => throw new LogicException('Unexpected option type'),
+            default => throw InvalidMessageException::unexpectedOptionType($options->name),
         };
     }
 
@@ -256,10 +291,10 @@ readonly class Parser
             // StringParser glues "offset:N" with the following key (e.g. "offset:2one")
             // because its exclude mechanism strips spaces instead of stopping.
             // We split them here on the first option of offset-supporting types.
-            if ($supportsOffset && $firstKey && preg_match('/\\Aoffset:(\\d+)(.+)\\z/', $key, $m)) {
+            if ($supportsOffset && $firstKey && preg_match('/\\Aoffset:(\\d+)(.+)\\z/', $key, $m) === 1) {
                 $result['offset'] = (int) $m[1];
                 $key = $m[2];
-            } elseif ($supportsOffset && $firstKey && preg_match('/\\Aoffset:(\\d+)\\z/', $key, $m)) {
+            } elseif ($supportsOffset && $firstKey && preg_match('/\\Aoffset:(\\d+)\\z/', $key, $m) === 1) {
                 $result['offset'] = (int) $m[1];
                 $firstKey = false;
 
@@ -269,7 +304,7 @@ readonly class Parser
             $firstKey = false;
 
             if (isset($result[$key])) {
-                throw new LogicException('Duplicate option key "' . $key . '"');
+                throw InvalidMessageException::duplicateOption($key);
             }
 
             assert($child->children[1] instanceof Result);
@@ -312,53 +347,5 @@ readonly class Parser
         }
 
         return $result;
-    }
-
-    /**
-     * @param array<string, array<string, array<string, string|string[]|null>>> $cases
-     */
-    private function createFromCases(array $cases): Pattern|AbstractSelect
-    {
-        foreach ($cases as $classes) {
-            foreach ($classes as $class => $names) {
-                foreach ($names as $name => $value) {
-                    $allCases = [];
-
-                    foreach ($cases as $key => $allClasses) {
-                        if (isset($allClasses[$class]) && array_key_exists($name, $allClasses[$class])) {
-                            $allCases[$key] = $allClasses[$class][$name];
-                            unset($cases[$key][$class][$name]);
-                        }
-                    }
-
-                    return $this->createSelect($class, $name, $allCases, $cases);
-                }
-            }
-        }
-
-        $key = array_key_first($cases);
-
-        return new Pattern((string) $key);
-    }
-
-    /**
-     * @param array<string, string|string[]|null> $classCases
-     * @param array<string, array<string, array<string, string|string[]|null>>> $cases
-     */
-    private function createSelect(string $class, string $name, array $classCases, array $cases): AbstractSelect
-    {
-        $options = [];
-
-        foreach ($classCases as $key => $value) {
-            $option = is_string($value) ? $value : 'other';
-            $options[$option][(string) $key] = $cases[$key];
-        }
-
-        foreach ($options as $option => $subCases) {
-            $options[$option] = [$this->createFromCases($subCases)];
-        }
-
-        /** @var AbstractSelect */
-        return $this->createFromName($class, $name, $options);
     }
 }

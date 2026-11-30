@@ -261,7 +261,7 @@ final readonly class Skeleton implements Stringable
         }
 
         // Concise scientific/engineering: E0, E00, EE+!0, E+?00 …
-        if (preg_match('/\\A(EE?)((?:[+!?]|[+][!?])?)(0+)\\z/', $token, $m)) {
+        if (preg_match('/\\A(EE?)((?:[+!?]|[+][!?])?)(0+)\\z/', $token, $m) === 1) {
             $isEngineering = $m[1] === 'EE';
             $sciSign = self::parseConciseSign($m[2]);
             $minExp = strlen($m[3]);
@@ -284,7 +284,7 @@ final readonly class Skeleton implements Stringable
             foreach ($parts as $opt) {
                 if (str_starts_with($opt, 'sign-')) {
                     $sciSign = Sign::tryFrom($opt);
-                } elseif (preg_match('/\\A[*+](e+)\\z/', $opt, $m)) {
+                } elseif (preg_match('/\\A[*+](e+)\\z/', $opt, $m) === 1) {
                     $minExp = strlen($m[1]);
                 }
             }
@@ -511,7 +511,7 @@ final readonly class Skeleton implements Stringable
         foreach (array_slice($parts, 1) as $opt) {
             if ($opt === 'w') {
                 $hideIfWhole = true;
-            } elseif (preg_match('/\\A(@+)([#]*)(\\*|[rs])?\\z/', $opt, $sm)) {
+            } elseif (preg_match('/\\A(@+)([#]*)(\\*|[rs])?\\z/', $opt, $sm) === 1) {
                 /** @var array{0: string, 1: string, 2: string, 3?: string} $sm */
                 $minSig = strlen($sm[1]);
                 $wildcard = isset($sm[3]) && $sm[3] === '*';
@@ -582,14 +582,16 @@ final readonly class Skeleton implements Stringable
 
     private static function parseZeros(string $token): int|null
     {
-        return preg_match('/\\A0+\\z/', $token) ? strlen($token) : null;
+        return preg_match('/\\A0+\\z/', $token) === 1 ? strlen($token) : null;
     }
 
     private static function formatFloat(float $value): string
     {
         $str = rtrim(number_format($value, 10, '.', ''), '0');
 
-        return rtrim($str, '.') ?: '0';
+        $str = rtrim($str, '.');
+
+        return $str === '' ? '0' : $str;
     }
 
     // ------------------------------------------------------------------
