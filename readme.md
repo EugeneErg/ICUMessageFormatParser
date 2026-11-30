@@ -1,7 +1,9 @@
 # ICU MessageFormat Parser for PHP
 
-A strongly-typed, zero-dependency PHP 8.2+ library for **parsing**, **serialising**, and **transforming** ICU MessageFormat strings.
+A strongly-typed, zero-dependency PHP 8.2+ library for **parsing**, **serialising**, and **transforming** ICU MessageFormat strings — including flattening a message into plain variants (for translators and MT engines) and **rebuilding the shortest equivalent message** from edited or translated variants.
 
+[![CI](https://github.com/EugeneErg/ICUMessageFormatParser/actions/workflows/ci.yml/badge.svg)](https://github.com/EugeneErg/ICUMessageFormatParser/actions/workflows/ci.yml)
+[![PHPStan](https://img.shields.io/badge/PHPStan-level%20max%20%2B%20strict-brightgreen)](phpstan.neon)
 [![PHP](https://img.shields.io/badge/PHP-8.2%2B-blue)](https://www.php.net)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
@@ -21,6 +23,11 @@ A strongly-typed, zero-dependency PHP 8.2+ library for **parsing**, **serialisin
 - [Building messages programmatically](#building-messages-programmatically)
 - [Flattening branching messages](#flattening-branching-messages)
 - [Rebuilding from cases](#rebuilding-from-cases)
+  - [Compact rebuilding (default)](#compact-rebuilding-default)
+  - [Tree rebuilding](#tree-rebuilding)
+  - [Custom strategy](#custom-strategy)
+- [The `#` sign](#the--sign)
+- [Verifying equivalence](#verifying-equivalence)
 - [Number formatting skeletons](#number-formatting-skeletons)
   - [Format](#format)
   - [Notation](#notation)
@@ -42,7 +49,8 @@ A strongly-typed, zero-dependency PHP 8.2+ library for **parsing**, **serialisin
 - [Error handling](#error-handling)
 - [Comparison with alternatives](#comparison-with-alternatives)
 - [Architecture overview](#architecture-overview)
-- [Running tests](#running-tests)
+- [Development](#development)
+- [Upgrade notes](#upgrade-notes)
 - [License](#license)
 
 ---
@@ -53,9 +61,12 @@ A strongly-typed, zero-dependency PHP 8.2+ library for **parsing**, **serialisin
 - **Complete ICU Number Skeleton support** — all tokens from the [ICU spec](https://unicode-org.github.io/icu/userguide/format_parse/numbers/skeletons.html), including concise forms (`E0`, `K`, `KK`, `+!`, `,_`, `000`, …)
 - **Lossless round-trip** — parse → serialise returns the canonical ICU form
 - **Structural flattening** — convert any branching message into a flat list of linear variants
-- **Rebuild from variants** — reconstruct a `select`/`plural` tree from a flat variant set
+- **Compact rebuild from variants** — edited or machine-translated variants are factored back into the shortest equivalent message: shared text is written once and selectors wrap only the words that differ
+- **intl-safe output** — rebuilt messages are accepted by `MessageFormatter` (`#` scoping, `{n, number}` where `#` is not available, quoted literal `#`)
+- **Equivalence checker** — verify with php-intl that two messages format identically for every branch
+- **Domain exceptions** — every error implements `Exceptions\ExceptionInterface`
 - **Strongly typed** — every ICU construct has its own readonly class or enum; no stringly-typed magic
-- **Zero PHP extensions required** — standard `mbstring` / `pcre` only
+- **Zero PHP extensions required** — standard `mbstring` / `pcre` only (`intl` is optional, used by the equivalence checker)
 - **PHP 8.2+ features** — `readonly` classes, enums, named arguments, intersection types throughout
 
 ---
@@ -97,7 +108,7 @@ foreach ($cases->types as $variant) {
 
 // 4. Rebuild from flat cases back into a structured Types tree
 $rebuilt = $parser->casesToTypes($cases);
-echo (string) $rebuilt; // canonical ICU string
+echo (string) $rebuilt; // the original message again (shared text written once)
 ```
 
 ---
@@ -177,7 +188,7 @@ echo (string) $variant->types; // He liked this.
 print_r($variant->cases);      // ['select' => ['gender' => 'male']]
 ```
 
-`cases` is a map of `SelectTypeName → variableName → branchLabel` that identifies which branch each `Select`/`Plural`/`SelectOrdinal` took to reach this variant. `null` means the `other` branch.
+`cases` is a map of `SelectTypeName → variableName → choice` that identifies which branch each `Select`/`Plural`/`SelectOrdinal` took to reach this variant. A choice is the option name (`'male'`, `'one'`, `'=0'`) or, for the `other` branch, the list of options it excludes (`['male', 'female']`). The list makes two selectors over the same variable combine correctly (`{a, select, x {…}} … {a, select, x {…}}` never yields the impossible "x in the first, other in the second" variant). `null` is still accepted as an empty list.
 
 ### Cases — flattened variant set
 
@@ -388,12 +399,13 @@ $cases = $parser->typesToCases($types, function (Variant $variant, string $defau
     $parts = [];
     foreach ($variant->cases as $type => $vars) {
         foreach ($vars as $varName => $branch) {
-            $parts[] = "$varName=$branch";
+            $parts[] = $varName . '=' . (\is_string($branch) ? $branch : 'other');
         }
     }
     return implode('|', $parts) ?: $defaultKey;
 });
-// Keys: "gender=male|plural=one", "gender=male|plural=other", …
+// Keys: "gender=male|count=one", "gender=male|count=other", …
+// The same keys are used in $cases->types and in the variator.
 ```
 
 ### Accessing variant metadata
@@ -419,25 +431,115 @@ foreach ($variants as $variant) {
 
 ## Rebuilding from cases
 
-`casesToTypes()` reconstructs the structured `Types` tree from a `Cases` object:
+`casesToTypes()` turns a (possibly edited or translated) set of variants back into one message.
+How the message is built is a strategy (`Assembler\CasesAssemblerInterface`); two are provided.
+
+### Compact rebuilding (default)
+
+`MinimalCasesAssembler` factors the variants like a polynomial:
+
+1. text shared by all variants is taken out of every selector;
+2. if only a leading or trailing piece depends on a selector and the rest does not, a small selector is emitted for that piece only — `A × B` whole sentences become `A + B` fragments;
+3. otherwise the variants are split by the selector that gives the shortest result;
+4. options identical to `other` are dropped, selectors that change nothing disappear.
+
+Words are never cut (`{g, select, male {He} …}`, not `{…{H}…{Sh}}e`) and `#` never leaves its plural.
 
 ```php
-$cases   = $parser->typesToCases($types);
-$rebuilt = $parser->casesToTypes($cases);
+$parser = new Parser();
+$cases  = $parser->typesToCases($parser->parse(
+    '{gender, select, male {He} female {She} other {They}} liked {count, plural, one {1 post} other {# posts}}.'
+));
 
-echo (string) $rebuilt; // canonical ICU string (equivalent to original)
+echo $parser->casesToTypes($cases);
+// {gender, select, male {He} female {She} other {They}} liked {count, plural, one {1 post} other {# posts}}.
 ```
 
-You can also modify the flat variants before rebuilding, enabling programmatic message editing:
+The variants can be translated or edited before rebuilding — `Cases` is immutable, so create a new one:
 
 ```php
-$cases = $parser->typesToCases($types);
+use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Cases;
 
-// Replace variant [0] with a different text
-$cases->types[0] = new Types([new Pattern('Il a aimé 1 publication.')]);
+$translated = new Cases(
+    array_map(fn (Types $variant) => $parser->parse(myTranslate((string) $variant)), $cases->types),
+    $cases->variator,
+);
 
-$rebuilt = $parser->casesToTypes($cases);
+echo $parser->casesToTypes($translated);
+// {gender, select, male {Он оценил} female {Она оценила} other {Они оценили}} {count, plural, one {1 пост} other {# постов}}.
 ```
+
+| Message | Variants | Tree | Compact |
+|---|---:|---:|---:|
+| gender × plural (above) | 6 | 267 chars | **106** (= original) |
+| 3 independent selects | 8 | 294 | **95** (= original) |
+| 5 selectors (3·3·3·3·2) | 162 | 5 260 | **191** (= original) |
+| `offset:1` party invitation (745 chars) | 12 | 745 | **359** |
+
+Finding the absolute minimum is NP-hard; the assembler is a memoised greedy search that evaluates every
+split order up to `exhaustiveLimit` selectors (default 4) and goes greedy above that. Typical messages take 0.5–5 ms; the 162-variant message above takes about 20 ms.
+
+### Tree rebuilding
+
+`TreeCasesAssembler` puts every variant, as a whole sentence, into a leaf of the selector tree. It is
+predictable (one leaf per variant) but grows as the product of all options:
+
+```php
+use EugeneErg\ICUMessageFormatParser\Assembler\TreeCasesAssembler;
+
+echo $parser->casesToTypes($cases, new TreeCasesAssembler());
+// {count, plural, one {{gender, select, male {He liked 1 post.} …}} other {{gender, select, male {He liked {count, number} posts.} …}}}
+```
+
+### Custom strategy
+
+```php
+use EugeneErg\ICUMessageFormatParser\Assembler\CasesAssemblerInterface;
+
+$parser = new Parser(assembler: new TreeCasesAssembler()); // default for this parser
+$parser->casesToTypes($cases, new MyAssembler());          // or per call
+```
+
+Both assemblers throw `InvalidMessageException` when a variant referenced by the variator is missing, and
+both preserve option order, `offset:N` and the kind of every selector.
+
+---
+
+## The `#` sign
+
+The library follows ICU4C / php-intl:
+
+- `#` is the formatted number **only at the top level** of a `plural`/`selectordinal` option;
+- inside a nested `select` it is a literal character (`{n, plural, other {{g, select, other {#}}}}` prints `#`);
+- `{n}` cannot be used where `n` is also a plural argument (intl reports `U_ARGUMENT_TYPE_MISMATCH`), so rebuilt messages reference it as `{n, number}`;
+- a literal `#` moved into a plural option by a rebuild is quoted (`'#'`).
+
+When building programmatically, an unquoted `#` in a `Pattern` passed to `Plural::create()` is the number,
+exactly as in parsed messages.
+
+---
+
+## Verifying equivalence
+
+`Verification\EquivalenceChecker` (requires `ext-intl`) formats two messages with every combination of
+sample values that reaches each branch — every select option plus an unknown one, numbers hitting every
+CLDR plural category, every `=N` (with and without offset) — and reports the first difference:
+
+```php
+use EugeneErg\ICUMessageFormatParser\Verification\EquivalenceChecker;
+
+$checker = new EquivalenceChecker();
+
+$checker->areEquivalent($original, (string) $rebuilt, 'en'); // bool
+
+$difference = $checker->firstDifference(
+    '{n, plural, one {# item} other {# items}}',
+    '{n, plural, other {# items}}',
+);
+echo $difference?->describe(); // {"n":1}: expected '1 item', got '1 items'
+```
+
+Own sample values can be passed as the 4th argument; above `maxCombinations` (default 20 000) the grid is sampled evenly.
 
 ---
 
@@ -753,7 +855,7 @@ $result = $types->setValues(['name' => 'Alice', 'city' => 'Paris']);
 
 ### replaceRecursive
 
-Replace `Pattern` placeholder nodes with arbitrary `Types` fragments. This is how `casesToTypes()` works internally:
+Replace `Pattern` placeholder nodes with arbitrary `Types` fragments. This is how `TreeCasesAssembler` fills the variator:
 
 ```php
 $variator   = new Types([new Pattern('0'), new Pattern(' and '), new Pattern('1')]);
@@ -804,42 +906,33 @@ echo (string) $result; // "one and two"
 
 ## Error handling
 
+Every exception thrown by the library implements `EugeneErg\ICUMessageFormatParser\Exceptions\ExceptionInterface`.
+Message problems are reported as `InvalidMessageException` (an `InvalidArgumentException`, so code that caught
+`LogicException` keeps working):
+
 ```php
-use LogicException;
-use InvalidArgumentException;
+use EugeneErg\ICUMessageFormatParser\Exceptions\ExceptionInterface;
+use EugeneErg\ICUMessageFormatParser\Exceptions\InvalidMessageException;
 
-// Invalid plural key
 try {
-    Plural::create('n', ['invalid' => [new Pattern('x')], 'other' => [new Pattern('y')]]);
-} catch (LogicException $e) {
-    // "Invalid option "invalid""
+    $parser->parse('{unclosed');
+} catch (InvalidMessageException $e) {
+    // 'Invalid ICU message "{unclosed": …' — the parser error is available as $e->getPrevious()
 }
 
-// Unknown skeleton token
-try {
-    Skeleton::createFromOptions(['totally-unknown-xyz']);
-} catch (LogicException $e) {
-    // "Unknown skeleton token: "totally-unknown-xyz""
-}
+$parser->parse('{x, select, a {1} a {2} other {3}}'); // Duplicate option key "a".
+$parser->parse('{g, gender}');                        // Unknown argument type "gender".
+Select::create('g', ['male' => [new Pattern('He')]]); // The "select" argument "g" requires an "other" option.
+Plural::create('n', ['lots' => [new Pattern('x')]]);  // Invalid option "lots".
+$parser->casesToTypes(new Cases([], $variator));      // No variant for case "0".
+```
 
-// Currency precision on non-currency format
-try {
-    new Skeleton(format: Format::Decimal, precision: Precision::CurrencyStandard);
-} catch (InvalidArgumentException $e) {
-    // "Skeleton: precision-currency-* is only valid with a Currency format."
-}
+Value objects of number skeletons validate themselves with `InvalidArgumentException` / `LogicException`:
 
-// Invalid IntegerWidth
-try {
-    new IntegerWidth(zeroFillTo: 5, truncateAt: 2); // truncate < fill
-} catch (InvalidArgumentException $e) { /* … */ }
-
-// Duplicate select key
-try {
-    $parser->parse('{x, select, a {1} a {2} other {3}}');
-} catch (LogicException $e) {
-    // "Duplicate option key"
-}
+```php
+Skeleton::createFromOptions(['totally-unknown-xyz']);                         // Unknown skeleton token
+new Skeleton(format: Format::Decimal, precision: Precision::CurrencyStandard); // precision-currency-* needs Currency
+new IntegerWidth(zeroFillTo: 5, truncateAt: 2);                               // truncate < fill
 ```
 
 ---
@@ -851,7 +944,8 @@ try {
 | Parse → object tree | ✅ | ❌ | ❌ |
 | Serialise back to ICU | ✅ | ❌ | ❌ |
 | Flatten to variants | ✅ | ❌ | ❌ |
-| Rebuild from variants | ✅ | ❌ | ❌ |
+| Rebuild from variants (compact) | ✅ | ❌ | ❌ |
+| Check two messages are equivalent | ✅ (uses intl) | ❌ | ❌ |
 | Strongly-typed skeleton | ✅ | ❌ | ❌ |
 | Round-trip lossless | ✅ | n/a | n/a |
 | Format at runtime | ❌* | ✅ | ✅ |
@@ -895,8 +989,8 @@ Cases
    ├── types:    Types[]  (one per flat variant)
    └── variator: Types    (Pattern placeholders)
    │
-   ▼ Parser::casesToTypes()
-Types (rebuilt tree)
+   ▼ Parser::casesToTypes()   — CasesAssemblerInterface: MinimalCasesAssembler (default) | TreeCasesAssembler
+Types (rebuilt message)
    │
    ▼ (string) cast
 canonical ICU string
@@ -905,6 +999,21 @@ canonical ICU string
 ### Class hierarchy
 
 ```
+Parser                            — parse / quote / typesToCases / casesToTypes (grammar loaded once)
+Assembler/
+├── CasesAssemblerInterface       — strategy of casesToTypes()
+├── MinimalCasesAssembler         — compact rebuild (factoring)
+├── TreeCasesAssembler            — whole variants in tree leaves
+├── VariatorBuilder               — builds the selector tree of variant keys
+├── VariatorLeaves                — reads variant keys and their choices from the variator
+└── Minimal/ (@internal)          — Tokenizer, Row, Node, Factorizer, Renderer
+Verification/
+├── EquivalenceChecker            — compares two messages with php-intl
+├── SampleValues                  — argument values reaching every branch
+└── Difference                    — first mismatch found
+Exceptions/
+├── ExceptionInterface            — marker of all library exceptions
+└── InvalidMessageException
 DataTransferObjects/
 ├── Contracts/
 │   ├── ICUTypeInterface          — base contract (Stringable + create + getAllVariants)
@@ -916,10 +1025,11 @@ DataTransferObjects/
 ├── Pattern                       — raw text (implements ICUTypeMergeInterface)
 ├── Text                          — ICU-quoted literal (implements ICUTypeMergeInterface)
 ├── Variable                      — {name} or #
-├── AbstractSelect                — base for branching types
+├── AbstractSelect                — base for branching types (getOptions / withOptions / mapOptions)
 │   ├── Select
-│   ├── Plural
-│   └── SelectOrdinal
+│   └── AbstractPluralSelect      — categories, =N, offset, `#` handling
+│       ├── Plural
+│       └── SelectOrdinal
 ├── Number
 ├── Date
 ├── Time
@@ -958,26 +1068,32 @@ DataTransferObjects/
 
 ---
 
-## Running tests
+## Development
 
 ```bash
 composer install
-./vendor/bin/phpunit --testdox
+composer check      # pint --test + phpstan (level max, strict rules) + phpunit
+composer fix        # apply code style (Laravel Pint, rules in pint.json)
+composer coverage   # phpunit with a text coverage report (needs pcov or xdebug)
 ```
 
-The test suite covers:
+- **Code style** — [Laravel Pint](https://laravel.com/docs/pint) with the full rule set in `pint.json` (PSR-12, PhpCsFixer and Symfony risky sets, strict imports/phpdoc rules).
+- **Static analysis** — PHPStan `level: max`, bleeding edge, `phpstan-strict-rules`, `phpstan-phpunit`, `phpstan-deprecation-rules`; no baseline and no ignores.
+- **Tests** — 600+ PHPUnit tests in random order, failing on warnings/notices/deprecations; ~99.5 % line coverage. Rebuilding is checked against php-intl on a corpus of real-life messages (`tests/Assembler/MessageCorpus.php`), so every assembler output is proven to format exactly like the source.
+- **CI** — GitHub Actions on PHP 8.2, 8.3 and 8.4.
 
-- All `Skeleton` token round-trips (parse → serialise) — 163 cases
-- All enum values for `Sign`, `Format`, `Grouping`, `RoundingMode`, `DecimalSeparator`, `Precision`
-- All constructor validation rules (`InvalidArgumentException` paths)
-- `Types`: `map`, `filter`, `quote`, `replaceVariableName`, `setValues`, `getVariables`, `replaceRecursive`
-- `Variant` merging — adjacent-node coalescing, case compatibility checks
-- `Pattern`, `Text`, `Variable` serialisation and merging
-- `Select`, `Plural`, `SelectOrdinal` — serialisation, `getAllVariants`, case metadata
-- `Date`, `Time` — all format modes (named, skeleton, Message)
-- `Number` — skeleton factory paths
-- `SpellOut`, `Duration`, `Ordinal` — basic contract
-- Integration — complex nested messages, full round-trips, variable extraction
+---
+
+## Upgrade notes
+
+- `Parser::casesToTypes()` now returns the **compact** message by default. Pass `new TreeCasesAssembler()` (per call or to the constructor) for the previous layout. Both outputs are equivalent.
+- The `other` choice in `Variant::$cases` is the list of excluded options instead of `null` (`null` is still accepted on input).
+- `typesToCases()` with a custom `$makeKey` now keys `Cases::$types` with the same keys as the variator (before, variants kept numeric keys and could not be rebuilt).
+- `#` inside a `select` nested in a plural is a literal (as in ICU/intl); before it was bound to the select variable.
+- `offset:N` survives `typesToCases()` → `casesToTypes()`.
+- `Select::create()` without `other` throws `InvalidMessageException` instead of a PHP warning + `TypeError`.
+- `AbstractSelect::getOptions()` is public; new `withOptions()`, `mapOptions()`, `getDimension()`; `Plural`/`SelectOrdinal` share `AbstractPluralSelect`.
+- Parse errors are `InvalidMessageException` (still a `LogicException`).
 
 ---
 
