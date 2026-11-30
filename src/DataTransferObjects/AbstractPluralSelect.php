@@ -7,6 +7,7 @@ namespace EugeneErg\ICUMessageFormatParser\DataTransferObjects;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeInterface;
 use EugeneErg\ICUMessageFormatParser\Exceptions\InvalidMessageException;
 
+use function count;
 use function in_array;
 use function is_array;
 use function is_int;
@@ -151,12 +152,60 @@ abstract readonly class AbstractPluralSelect extends AbstractSelect
         return $result;
     }
 
+    /**
+     * With an offset `#` shows value − offset, which a plain `{n}` cannot express.
+     * In flat variants it is therefore kept as `{n, plural, offset:N other {#}}`
+     * (valid ICU on its own) and turned back into `#` when the plural is rebuilt.
+     */
+    public function getAllVariants(array $cases = []): array
+    {
+        if ($this->offset === 0) {
+            return parent::getAllVariants($cases);
+        }
+
+        if ($this->isOffsetNumberOf($this)) {
+            return [new Variant(new Types([$this]))]; // the stand-in itself is an atomic number
+        }
+
+        $number = $this->offsetNumber();
+        $options = array_map(
+            fn (Types $option): Types => $option->map(
+                fn (ICUTypeInterface $type): ICUTypeInterface => $type instanceof Variable && $type->value === $this->value ? $number : $type,
+            ),
+            $this->getOptions(),
+        );
+
+        return $this->variantsOf($options, $cases);
+    }
+
+    /**
+     * True for the `{n, plural, offset:N other {#}}` stand-in of `#` produced by getAllVariants().
+     */
+    public function isOffsetNumberOf(self $plural): bool
+    {
+        return $this instanceof $plural
+            && $this->value === $plural->value
+            && $this->offset === $plural->offset
+            && $this->offset !== 0
+            && $this->numbers === []
+            && array_keys($this->getOptions()) === [self::OTHER]
+            && count($this->other->types) === 1
+            && $this->other->types[0] instanceof Variable
+            && $this->other->types[0]->value === $this->value;
+    }
+
+    private function offsetNumber(): static
+    {
+        return static::instantiate($this->value, new Types([new Variable($this->value)]), null, null, null, null, null, [], $this->offset);
+    }
+
     private function renderOption(Types $option): Types
     {
         $result = [];
 
         foreach ($option->types as $type) {
-            if ($type instanceof Variable && $type->value === $this->value) {
+            if (($type instanceof Variable && $type->value === $this->value)
+                || ($type instanceof self && $type->isOffsetNumberOf($this))) {
                 $result[] = new Variable('#');
             } elseif ($type instanceof Pattern && str_contains($type->value, '#')) {
                 // literal "#" that ended up here (e.g. moved by a rebuild) must be quoted

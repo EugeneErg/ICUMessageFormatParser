@@ -513,6 +513,14 @@ The library follows ICU4C / php-intl:
 - inside a nested `select` it is a literal character (`{n, plural, other {{g, select, other {#}}}}` prints `#`);
 - `{n}` cannot be used where `n` is also a plural argument (intl reports `U_ARGUMENT_TYPE_MISMATCH`), so rebuilt messages reference it as `{n, number}`;
 - a literal `#` moved into a plural option by a rebuild is quoted (`'#'`).
+- with `offset:N`, `#` shows *value − N*, which a plain `{n}` cannot express. Flat variants therefore keep it as
+  `{n, plural, offset:N other {#}}` — valid ICU on its own, so a variant formats exactly like its branch — and
+  rebuilding turns it back into `#`:
+
+  ```php
+  $types = $parser->parse('{guests, plural, offset:1 =0 {nobody} other {you and # others}}');
+  echo $types->getAllVariants()[1]->types; // you and {guests, plural, offset:1 other {#}} others
+  ```
 
 When building programmatically, an unquoted `#` in a `Pattern` passed to `Plural::create()` is the number,
 exactly as in parsed messages.
@@ -1091,6 +1099,7 @@ composer coverage   # phpunit with a text coverage report (needs pcov or xdebug)
 - `typesToCases()` with a custom `$makeKey` now keys `Cases::$types` with the same keys as the variator (before, variants kept numeric keys and could not be rebuilt).
 - `#` inside a `select` nested in a plural is a literal (as in ICU/intl); before it was bound to the select variable.
 - `offset:N` survives `typesToCases()` → `casesToTypes()`.
+- `#` of a plural with `offset:N` appears in flat variants as `{n, plural, offset:N other {#}}` instead of `{n}`, so a variant formats with *value − N* like the original (before it showed the full value).
 - `Select::create()` without `other` throws `InvalidMessageException` instead of a PHP warning + `TypeError`.
 - `AbstractSelect::getOptions()` is public; new `withOptions()`, `mapOptions()`, `getDimension()`; `Plural`/`SelectOrdinal` share `AbstractPluralSelect`.
 - Parse errors are `InvalidMessageException` (still a `LogicException`).
