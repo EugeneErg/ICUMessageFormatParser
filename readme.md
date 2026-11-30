@@ -1080,7 +1080,7 @@ composer coverage   # phpunit with a text coverage report (needs pcov or xdebug)
 - **Code style** — [Laravel Pint](https://laravel.com/docs/pint) with the full rule set in `pint.json` (PSR-12, PhpCsFixer and Symfony risky sets, strict imports/phpdoc rules).
 - **Static analysis** — PHPStan `level: max`, bleeding edge, `phpstan-strict-rules`, `phpstan-phpunit`, `phpstan-deprecation-rules`; no baseline and no ignores.
 - **Tests** — 600+ PHPUnit tests in random order, failing on warnings/notices/deprecations; ~99.5 % line coverage. Rebuilding is checked against php-intl on a corpus of real-life messages (`tests/Assembler/MessageCorpus.php`), so every assembler output is proven to format exactly like the source.
-- **CI** — GitHub Actions on PHP 8.2, 8.3 and 8.4.
+- **CI** — GitHub Actions: full check on PHP 8.3 and 8.4 (PHPUnit 12 and Pint need 8.3+), syntax of the library on PHP 8.2.
 
 ---
 
