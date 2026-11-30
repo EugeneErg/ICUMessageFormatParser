@@ -6,6 +6,7 @@ namespace EugeneErg\ICUMessageFormatParser\DataTransferObjects;
 
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeMergeInterface;
 
+use function array_key_exists;
 use function count;
 use function in_array;
 use function is_string;
@@ -22,6 +23,29 @@ final readonly class Variant
         public array $cases = [],
     ) {
         $this->types = $types ?? new Types();
+    }
+
+    /**
+     * @param string|string[]|null $left
+     * @param string|string[]|null $right
+     *
+     * @return false|string|string[]
+     */
+    private static function mergeChoice(array|string|null $left, array|string|null $right): array|false|string
+    {
+        if (is_string($left) && is_string($right)) {
+            return $left === $right ? $left : false;
+        }
+
+        if (is_string($left) || is_string($right)) {
+            /** @var string $chosen */
+            $chosen = is_string($left) ? $left : $right;
+            $excluded = is_string($left) ? $right : $left;
+
+            return in_array($chosen, $excluded ?? [], true) ? false : $chosen;
+        }
+
+        return array_values(array_unique([...$left ?? [], ...$right ?? []]));
     }
 
     public function merge(self $variant): self|null
@@ -55,6 +79,11 @@ final readonly class Variant
     }
 
     /**
+     * Combines the selector choices of two variants. A choice is either an explicit
+     * option (string) or "none of these options" (string[], the `other` branch;
+     * null is accepted as an empty list for backward compatibility).
+     * Returns null when the choices contradict each other.
+     *
      * @param array<string, array<string, string|string[]|null>> $cases
      *
      * @return array<string, array<string, string|string[]|null>>|null
@@ -62,52 +91,20 @@ final readonly class Variant
     private function mergeCases(array $cases): array|null
     {
         foreach ($this->cases as $class => $values) {
-            if (!isset($cases[$class])) {
-                $cases[$class] = $values;
-
-                continue;
-            }
-
             foreach ($values as $name => $value) {
-                if (!isset($cases[$class][$name])) {
+                if (!isset($cases[$class]) || !array_key_exists($name, $cases[$class])) {
                     $cases[$class][$name] = $value;
 
                     continue;
                 }
 
-                $caseAIsString = is_string($value);
-                $caseBIsString = is_string($cases[$class][$name]);
+                $merged = self::mergeChoice($value, $cases[$class][$name]);
 
-                if ($caseAIsString && $caseBIsString) {
-                    if ($value !== $cases[$class][$name]) {
-                        return null;
-                    }
-                } elseif ($caseAIsString) {
-                    /** @var string[] $caseBValue */
-                    $caseBValue = $cases[$class][$name];
-
-                    if (in_array($value, $caseBValue, true)) {
-                        return null;
-                    }
-
-                    $cases[$class][$name] = $value;
-                } elseif ($caseBIsString) {
-                    /** @var string $caseBString */
-                    $caseBString = $cases[$class][$name];
-
-                    /** @var string[] $valueArr */
-                    $valueArr = $value;
-
-                    if (in_array($caseBString, $valueArr, true)) {
-                        return null;
-                    }
-                } else {
-                    /** @var string[] $caseBArr */
-                    $caseBArr = $cases[$class][$name];
-
-                    /** @var string[] $value */
-                    $cases[$class][$name] = array_unique(array_merge($caseBArr, $value));
+                if ($merged === false) {
+                    return null;
                 }
+
+                $cases[$class][$name] = $merged;
             }
         }
 

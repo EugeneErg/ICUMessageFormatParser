@@ -102,8 +102,7 @@ final class PluralTest extends TestCase
     public function replaceRecursive(): void
     {
         $p = $this->makePlural();
-        $replaced = $p->replaceRecursive([]);
-        $this->assertInstanceOf(Plural::class, $replaced);
+        $this->assertSame((string) $p, (string) $p->replaceRecursive([]));
     }
 
     #[Test]
@@ -198,7 +197,6 @@ final class PluralTest extends TestCase
         $p = Plural::create('n', [
             'one' => [new Pattern('item')],
         ]);
-        $this->assertSame('other', 'other'); // Plural was created without exception
         $this->assertSame('{n, plural, one {item} other {}}', (string) $p);
     }
 

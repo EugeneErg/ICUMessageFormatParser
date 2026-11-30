@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\DataTransferObjects;
 
+use BackedEnum;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Date;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\DateTimeFormat;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Message;
@@ -17,6 +18,11 @@ use PHPUnit\Framework\TestCase;
  */
 final class DateTimeTest extends TestCase
 {
+    private static function assertEnumValue(string $expected, BackedEnum $case): void
+    {
+        self::assertSame($expected, $case->value);
+    }
+
     // --- Date ---
     #[Test]
     public function dateDefaultMediumOmitsFormat(): void
@@ -140,9 +146,9 @@ final class DateTimeTest extends TestCase
     #[Test]
     public function dateTimeFormatValues(): void
     {
-        $this->assertSame('short', DateTimeFormat::Short->value);
-        $this->assertSame('medium', DateTimeFormat::Medium->value);
-        $this->assertSame('long', DateTimeFormat::Long->value);
-        $this->assertSame('full', DateTimeFormat::Full->value);
+        self::assertEnumValue('short', DateTimeFormat::Short);
+        self::assertEnumValue('medium', DateTimeFormat::Medium);
+        self::assertEnumValue('long', DateTimeFormat::Long);
+        self::assertEnumValue('full', DateTimeFormat::Full);
     }
 }

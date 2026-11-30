@@ -25,6 +25,8 @@ use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Variable;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
+use function count;
+
 /**
  * Integration tests building Types objects manually, testing getAllVariants,
  * serialisation, and the replaceRecursive/setValues mechanics.
@@ -187,7 +189,7 @@ final class IntegrationTest extends TestCase
             'other' => [new Variable('#'), new Pattern(' items')],
         ]);
         $variants = (new Types([$p]))->getAllVariants();
-        $otherText = (string) $variants[array_key_last($variants)]->types;
+        $otherText = (string) $variants[count($variants) - 1]->types;
         $this->assertStringContainsString('{count}', $otherText);
     }
 
@@ -255,12 +257,10 @@ final class IntegrationTest extends TestCase
         $texts = array_map(static fn ($v) => (string) $v->types, $types->getAllVariants());
         $this->assertContains('He has 1 item', $texts);
         $this->assertContains('They have 1 item', $texts);
-        // '#' in the nested Select was not under Plural's replaceVariableName scope
-        // (Select::create already ran); the actual variable name in variants is 'gender'
-        $hasHim = array_filter($texts, static fn ($t) => str_contains($t, 'items for him'));
-        $hasThem = array_filter($texts, static fn ($t) => str_contains($t, 'items for them'));
-        $this->assertNotEmpty($hasHim);
-        $this->assertNotEmpty($hasThem);
+        // ICU (php-intl) replaces '#' only directly inside a plural sub-message,
+        // inside a nested select it is a literal character
+        $this->assertContains('# items for him', $texts);
+        $this->assertContains('# items for them', $texts);
     }
 
     // -----------------------------------------------------------------------
