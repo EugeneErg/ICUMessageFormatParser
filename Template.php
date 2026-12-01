@@ -18,9 +18,13 @@ $root = new Root(
     exclude: null,
     children: [
         Parser::QUOTA => $quota,
+        // a single apostrophe quotes only before a syntax character (ICU DOUBLE_OPTIONAL):
+        // "Don't" is plain text, "'{'" is a literal brace
         Parser::TEXT => new Item(
-            startPattern: '\'',
-            endPattern: '\'(?!\')',
+            startPattern: '\'(?=[\{\}])',
+            // decided one character later, so "''" inside is a quote, not the end
+            // (Parser appends Parser::END, so a quote at the very end is closed too)
+            endPattern: '\'(?!\'|\z)',
             includeStart: false,
             includeEnd: true,
             save: true,

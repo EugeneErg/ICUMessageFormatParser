@@ -900,6 +900,10 @@ echo (string) $result; // "one and two"
 | `'quoted text'` | `Text` | ICU single-quoted literal |
 | Raw text | `Pattern` | Unquoted text fragment |
 
+Apostrophes follow ICU (`ApostropheMode::DOUBLE_OPTIONAL`, the default of ICU and PHP intl): a single `'` starts
+quoted text only before a syntax character — `{` or `}`, and `#` inside a plural option. So `Don't stop` and
+`It's {name}'s turn` are plain text, `'{'literal'}'` is a literal brace, and `''` is always one apostrophe.
+
 ### Plural case keywords
 
 | Keyword | Meaning |
