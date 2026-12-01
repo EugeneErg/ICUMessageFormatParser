@@ -59,6 +59,13 @@ readonly class Parser
     public const QUOTA = 'quota';
 
     /**
+     * Appended to every message while parsing: the grammar decides on an apostrophe one
+     * character later, and the last apostrophe of a message needs a character after it.
+     * A Unicode noncharacter, so it never occurs in real text.
+     */
+    public const END = "\u{FFFF}";
+
+    /**
      * Types that support offset:N.
      */
     private const OFFSET_TYPES = ['plural', 'selectordinal'];
@@ -160,7 +167,7 @@ readonly class Parser
     private function getStructure(string $formatMessage): Result
     {
         try {
-            return (new StringParser())->parse($this->grammar, $formatMessage);
+            return (new StringParser())->parse($this->grammar, $formatMessage . self::END);
         } catch (LogicException $exception) {
             throw InvalidMessageException::syntax($formatMessage, $exception);
         }
@@ -179,7 +186,7 @@ readonly class Parser
         foreach ($children as $child) {
             if ($child->name === self::PATTERN || $child->name === self::QUOTA) {
                 assert($child instanceof Value);
-                $message .= $child->value;
+                $message .= str_replace(self::END, '', $child->value);
             } elseif ($child->name === self::TEXT) {
                 assert($child instanceof Result);
 
