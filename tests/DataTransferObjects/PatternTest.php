@@ -21,9 +21,13 @@ final class PatternTest extends TestCase
     }
 
     #[Test]
-    public function toStringEscapesQuotes(): void
+    public function toStringEscapesOnlyAmbiguousQuotes(): void
     {
-        $this->assertSame("it''s", (string) new Pattern("it's"));
+        $this->assertSame("it's", (string) new Pattern("it's"), 'before a letter an apostrophe is text');
+        $this->assertSame("a''{", (string) new Pattern("a'{"), 'before a brace it would start quoted text');
+        $this->assertSame("a''#", (string) new Pattern("a'#"));
+        $this->assertSame("users''", (string) new Pattern("users'"), 'what follows the end is not known');
+        $this->assertSame("a'''b", (string) new Pattern("a''b"), 'two apostrophes stay two');
     }
 
     #[Test]

@@ -42,7 +42,7 @@ final class MessageCorpus
 
         yield 'selectordinal with offset' => ['{n, selectordinal, offset:1 one {#st} other {#th}} and {g, select, f {her} other {him}}'];
 
-        yield 'quoted text' => ["{n, plural, one {'{'#'}'} other {it''s #}}"];
+        yield 'quoted text' => ["{n, plural, one {'{'#'}'} other {it's #}}"];
     }
 
     /**
