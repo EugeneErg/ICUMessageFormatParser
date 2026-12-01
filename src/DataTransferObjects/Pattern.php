@@ -15,9 +15,14 @@ final readonly class Pattern implements ICUTypeInterface, ICUTypeMergeInterface
     {
     }
 
+    /**
+     * An apostrophe is doubled only where ICU could read it as the start of quoted text:
+     * before a syntax character or another apostrophe, and at the end, where the next
+     * character is not known. "Don't" stays "Don't".
+     */
     public function __toString(): string
     {
-        return str_replace('\'', '\'\'', $this->value);
+        return (string) preg_replace('/\'(?=[{}#|\']|\\z)/', '\'\'', $this->value);
     }
 
     public static function create(string $value, array $options = []): ICUTypeInterface

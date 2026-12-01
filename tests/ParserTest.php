@@ -146,7 +146,7 @@ final class ParserTest extends TestCase
     public function parsesEscapedApostrophe(): void
     {
         $types = $this->parser->parse("It''s a test");
-        $this->assertSame("It''s a test", (string) $types);
+        $this->assertSame("It's a test", (string) $types, "''' is one apostrophe; before a letter it needs no doubling");
     }
 
     // -----------------------------------------------------------------------
@@ -477,7 +477,8 @@ final class ParserTest extends TestCase
             'variable' => ['{name}'],
             'text+variable' => ['Hello {name}!'],
             'quoted braces' => ["I said '{hello}'"],
-            'escaped apostrophe' => ["It''s a test"],
+            'apostrophe' => ["It's a test"],
+            'apostrophe before a brace' => ["It''{s}"],
             'select' => ['{g, select, male {He} female {She} other {They}}'],
             'plural basic' => ['{n, plural, one {# item} other {# items}}'],
             'plural =0' => ['{n, plural, =0 {none} one {# item} other {# items}}'],
