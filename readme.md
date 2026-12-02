@@ -2,7 +2,7 @@
 
 A strongly-typed, zero-dependency PHP 8.2+ library for **parsing**, **serialising**, and **transforming** ICU MessageFormat strings — including flattening a message into plain variants (for translators and MT engines) and **rebuilding the shortest equivalent message** from edited or translated variants.
 
-[![CI](https://github.com/EugeneErg/ICUMessageFormatParser/actions/workflows/ci.yml/badge.svg)](https://github.com/EugeneErg/ICUMessageFormatParser/actions/workflows/ci.yml)
+[![CI](https://github.com/EugeneErg/icu-message-format-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/EugeneErg/icu-message-format-parser/actions/workflows/ci.yml)
 [![PHPStan](https://img.shields.io/badge/PHPStan-level%20max%20%2B%20strict-brightgreen)](phpstan.neon)
 [![PHP](https://img.shields.io/badge/PHP-8.2%2B-blue)](https://www.php.net)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
