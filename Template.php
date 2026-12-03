@@ -74,7 +74,7 @@ return new Grammar(
                         Peg::expected('an argument type', $type('(?!(?:plural|selectordinal|select)(?![a-zA-Z_]))[a-zA-Z_]+')),
                         $ws,
                         // the style may be empty: {d, date, }
-                        Peg::optional(',', $ws, Peg::optional(Peg::ref('options'))),
+                        Peg::optional(',', Peg::optional(Peg::ref('options'))),
                     ),
                 ),
                 $ws,
@@ -83,10 +83,10 @@ return new Grammar(
         ),
         // options of the other types, the custom ones included
         'options' => Peg::choice(
-            Peg::node(Parser::SKELETON, '::', Peg::many($ws, Peg::token(Parser::OPTION, Peg::pattern('[^\s{}]+')))),
-            $cases('plural message', true),
+            Peg::seq($ws, Peg::node(Parser::SKELETON, '::', Peg::many($ws, Peg::token(Parser::OPTION, Peg::pattern('[^\s{}]+'))))),
+            Peg::seq($ws, $cases('plural message', true)),
             // a style such as "short", "#,##0.00" or "dd/MM/yyyy 'at' HH:mm": a pattern of the formatter,
-            // where every apostrophe quotes ('' is an apostrophe)
+            // where every apostrophe quotes ('' is an apostrophe); its spaces are kept, intl keeps them too
             Peg::node(Parser::PATTERN, Peg::some(Peg::choice(
                 $quota,
                 Peg::node(Parser::TEXT, "'", Peg::many(Peg::choice($quota, Peg::token(Parser::TEXT, Peg::pattern("[^']++")))), "'"),

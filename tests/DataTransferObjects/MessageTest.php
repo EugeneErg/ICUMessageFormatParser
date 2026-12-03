@@ -72,10 +72,10 @@ final class MessageTest extends TestCase
     }
 
     #[Test]
-    public function fromPartsTrimsOnlyTheEnds(): void
+    public function fromPartsKeepsTheStyleAsWritten(): void
     {
-        $m = Message::fromParts([' prefix ', new Text('quoted'), new Pattern(' HH:mm '), new Pattern('  ')]);
-        $this->assertSame("prefix 'quoted' HH:mm", (string) $m);
+        $m = Message::fromParts([' prefix ', new Text('quoted'), new Pattern(' HH:mm ')]);
+        $this->assertSame(" prefix 'quoted' HH:mm ", (string) $m);
         $this->assertCount(3, $m->values);
     }
 }

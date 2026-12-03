@@ -86,7 +86,7 @@ final class NumberTest extends TestCase
     public function withStringOptionCreatesMessage(): void
     {
         // string in options -> is_string path -> new Pattern($o) (line 73)
-        $n = Number::create('n', ['custom format']);
+        $n = Number::create('n', [' custom format']);
         $this->assertSame('{n, number, custom format}', (string) $n);
     }
 }

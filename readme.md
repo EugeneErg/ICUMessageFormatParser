@@ -1111,6 +1111,10 @@ composer coverage   # phpunit with a text coverage report (needs pcov or xdebug)
   only in `plural` and `selectordinal`. Before, `'#'` in a select gave the text `#`.
 - Quoted text in a date, time or number style survives: `{d, date, 'at' HH:mm}` is parsed into Pattern and
   Text parts of `Message` and written back as is (before, `{d, date, prefix 'quoted'}` came back broken).
+- A custom style (`Message`) is written exactly as it was read, spaces included: intl keeps them in the
+  formatter pattern, `{n,number,#,##0.00}` formats `3.00` and `{n, number, #,##0.00}` formats ` 3.00`.
+  A `Message` built in code is written right after the comma: `new Message(new Pattern('MM/dd/yyyy'))`
+  gives `{d, date,MM/dd/yyyy}`; start the pattern with a space to get `{d, date, MM/dd/yyyy}`.
 - Parse errors say where and what was expected: `Unexpected end of input at line 1, column 10, expected "," or "}".`
 - A long text is read in one step: a 100 000-character message parses in under a millisecond (it took
   0.6 s), the test corpus about twice as fast as before.

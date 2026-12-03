@@ -18,13 +18,16 @@ final readonly class Number implements ICUTypeInterface, ICUTypeVariableInterfac
 
     public function __toString(): string
     {
+        if ($this->options instanceof Message) {
+            // the formatter pattern as written: intl keeps its spaces
+            return '{' . $this->value . ', number,' . $this->options . '}';
+        }
+
         $optionStr = (string) $this->options;
 
         // When Skeleton was created from explicit '::' syntax, ensure '::' prefix is preserved
-        if ($this->fromExplicitSkeleton && $this->options instanceof Skeleton) {
-            if (!str_starts_with($optionStr, '::')) {
-                $optionStr = '::' . $optionStr;
-            }
+        if ($this->fromExplicitSkeleton && !str_starts_with($optionStr, '::')) {
+            $optionStr = '::' . $optionStr;
         }
 
         return '{' . $this->value . ', number' . ($optionStr === '' ? '' : ', ' . $optionStr) . '}';

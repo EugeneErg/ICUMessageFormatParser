@@ -8,7 +8,6 @@ use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeInterf
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeVariableInterface;
 
 use function count;
-use function is_string;
 
 final readonly class Time implements ICUTypeInterface, ICUTypeVariableInterface
 {
@@ -18,6 +17,11 @@ final readonly class Time implements ICUTypeInterface, ICUTypeVariableInterface
 
     public function __toString(): string
     {
+        if ($this->format instanceof Message) {
+            // the formatter pattern as written: intl keeps its spaces
+            return '{' . $this->value . ', time,' . $this->format . '}';
+        }
+
         $option = $this->makeOption();
 
         return '{' . $this->value . ', time' . ($option === null ? '' : ', ' . $option) . '}';
@@ -82,10 +86,6 @@ final readonly class Time implements ICUTypeInterface, ICUTypeVariableInterface
             return $this->format->value;
         }
 
-        if (is_string($this->format)) {
-            return '::' . $this->format;
-        }
-
-        return (string) $this->format;
+        return '::' . $this->format;
     }
 }

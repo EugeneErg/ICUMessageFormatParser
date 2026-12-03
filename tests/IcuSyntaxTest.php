@@ -68,6 +68,10 @@ final class IcuSyntaxTest extends TestCase
 
         yield 'number style' => ['{n, number, #,##0.00}', ['n' => 1234.5], ' 1,234.50'];
 
+        yield 'number style without a space' => ['{n,number,#,##0.00}', ['n' => 3], '3.00'];
+
+        yield 'time style with spaces around' => ['{t, time,  HH:mm  }', ['t' => 0], null];
+
         yield 'offset' => ['{n, plural, offset:1 =0 {none} one {one more} other {# more}}', ['n' => 3], '2 more'];
     }
 

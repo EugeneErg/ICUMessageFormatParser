@@ -6,7 +6,6 @@ namespace EugeneErg\ICUMessageFormatParser\DataTransferObjects;
 
 use Stringable;
 
-use function count;
 use function is_string;
 
 /**
@@ -41,36 +40,16 @@ final readonly class Message implements Stringable
     }
 
     /**
-     * The style from the parsed parts: the spaces around the whole style are dropped, the spaces
-     * between the parts are kept ("prefix 'quoted'").
+     * The style from the parsed parts, exactly as written: intl keeps the spaces of a formatter
+     * pattern, also the one after the comma ("{n, number, #,##0.00}" formats " 3.00").
      *
      * @param array<Pattern|string|Text> $parts
      */
     public static function fromParts(array $parts): self
     {
-        $values = array_values(array_map(
+        return new self(...array_values(array_map(
             static fn (Pattern|string|Text $part): Pattern|Text => is_string($part) ? new Pattern($part) : $part,
             $parts,
-        ));
-
-        while ($values !== [] && $values[0] instanceof Pattern && ltrim($values[0]->value) === '') {
-            array_shift($values);
-        }
-
-        while ($values !== [] && $values[count($values) - 1] instanceof Pattern && rtrim($values[count($values) - 1]->value) === '') {
-            array_pop($values);
-        }
-
-        if ($values !== [] && $values[0] instanceof Pattern) {
-            $values[0] = new Pattern(ltrim($values[0]->value));
-        }
-
-        $last = count($values) - 1;
-
-        if ($last >= 0 && $values[$last] instanceof Pattern) {
-            $values[$last] = new Pattern(rtrim($values[$last]->value));
-        }
-
-        return new self(...$values);
+        )));
     }
 }
