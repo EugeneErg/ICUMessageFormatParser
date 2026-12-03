@@ -25,15 +25,14 @@ use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Types;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Variable;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Variant;
 use EugeneErg\ICUMessageFormatParser\Exceptions\InvalidMessageException;
-use EugeneErg\StringParser\DataTransferObjects\Result;
-use EugeneErg\StringParser\DataTransferObjects\Root;
-use EugeneErg\StringParser\DataTransferObjects\Value;
-use EugeneErg\StringParser\Parser as StringParser;
-use LogicException;
+use EugeneErg\PegParser\Exceptions\ParseException;
+use EugeneErg\PegParser\Grammar;
+use EugeneErg\PegParser\Nodes\Node;
+use EugeneErg\PegParser\Nodes\Token;
+use EugeneErg\PegParser\Parser as PegParser;
 use UnexpectedValueException;
 
 use function assert;
-use function count;
 use function in_array;
 
 readonly class Parser
@@ -58,10 +57,12 @@ readonly class Parser
 
     public const QUOTA = 'quota';
 
+    public const KEY = 'key';
+
+    public const OFFSET = 'offset';
+
     /**
-     * Appended to every message while parsing: the grammar decides on an apostrophe one
-     * character later, and the last apostrophe of a message needs a character after it.
-     * A Unicode noncharacter, so it never occurs in real text.
+     * @deprecated no longer used: the grammar does not need a character after the message
      */
     public const END = "\u{FFFF}";
 
@@ -70,12 +71,12 @@ readonly class Parser
      */
     private const OFFSET_TYPES = ['plural', 'selectordinal'];
 
-    private Root $grammar;
+    private Grammar $grammar;
 
     private VariatorBuilder $variatorBuilder;
 
     /**
-     * @param string $parserPath grammar file returning a StringParser Root (loaded once)
+     * @param string $parserPath grammar file returning an eugene-erg/peg-parser Grammar (loaded once)
      * @param array<string, class-string<ICUTypeInterface>> $classes argument type => class
      * @param CasesAssemblerInterface $assembler default strategy of casesToTypes()
      */
@@ -107,15 +108,31 @@ readonly class Parser
         $this->variatorBuilder = new VariatorBuilder($selectClasses);
     }
 
-    private static function loadGrammar(string $path): Root
+    private static function loadGrammar(string $path): Grammar
     {
-        $root = require $path;
+        $grammar = require $path;
 
-        if (!$root instanceof Root) {
-            throw new UnexpectedValueException('Grammar file "' . $path . '" must return ' . Root::class . '.');
+        if (!$grammar instanceof Grammar) {
+            throw new UnexpectedValueException('Grammar file "' . $path . '" must return ' . Grammar::class . '.');
         }
 
-        return $root;
+        return $grammar;
+    }
+
+    private static function token(Node $node, string $name): Token
+    {
+        $token = $node->get($name);
+        assert($token instanceof Token);
+
+        return $token;
+    }
+
+    /**
+     * The text of a quoted literal: its tokens joined.
+     */
+    private static function join(Node $node): string
+    {
+        return implode('', array_map(static fn (Node|Token $part): string => $part instanceof Token ? $part->value : $part->text, $node->children));
     }
 
     public function parse(string $formatMessage): Types
@@ -164,17 +181,17 @@ readonly class Parser
         return ($assembler ?? $this->assembler)->assemble($cases);
     }
 
-    private function getStructure(string $formatMessage): Result
+    private function getStructure(string $formatMessage): Node
     {
         try {
-            return (new StringParser())->parse($this->grammar, $formatMessage . self::END);
-        } catch (LogicException $exception) {
+            return (new PegParser($this->grammar))->parse($formatMessage);
+        } catch (ParseException $exception) {
             throw InvalidMessageException::syntax($formatMessage, $exception);
         }
     }
 
     /**
-     * @param array<Result|Value> $children
+     * @param list<Node|Token> $children
      *
      * @return ICUTypeInterface[]
      */
@@ -184,28 +201,23 @@ readonly class Parser
         $message = '';
 
         foreach ($children as $child) {
-            if ($child->name === self::PATTERN || $child->name === self::QUOTA) {
-                assert($child instanceof Value);
-                $message .= str_replace(self::END, '', $child->value);
+            if ($child instanceof Token && ($child->name === self::PATTERN || $child->name === self::QUOTA)) {
+                $message .= $child->value;
+
+                continue;
+            }
+
+            if ($message !== '') {
+                $result[] = $this->createClass(self::PATTERN, $message);
+                $message = '';
+            }
+
+            if ($child instanceof Token) {
+                // "#" inside an option
+                $result[] = $this->createClass(self::VARIABLE, $child->value);
             } elseif ($child->name === self::TEXT) {
-                assert($child instanceof Result);
-
-                if ($message !== '') {
-                    $result[] = $this->createClass(self::PATTERN, $message);
-                    $message = '';
-                }
-
-                /** @var list<Value> $textValues */
-                $textValues = $child->children;
-                $result[] = $this->createClass(self::TEXT, implode('', array_map(static fn (Value $v) => $v->value, $textValues)));
-            } elseif ($child->name === self::OBJECT || $child->name === self::VARIABLE) {
-                assert($child instanceof Result);
-
-                if ($message !== '') {
-                    $result[] = $this->createClass(self::PATTERN, $message);
-                    $message = '';
-                }
-
+                $result[] = $this->createClass(self::TEXT, self::join($child));
+            } else {
                 $result[] = $this->parseClass($child);
             }
         }
@@ -217,30 +229,22 @@ readonly class Parser
         return $result;
     }
 
-    private function parseClass(Result $class): ICUTypeInterface
+    private function parseClass(Node $object): ICUTypeInterface
     {
-        $children = $class->children;
-        $cnt = count($children);
+        $name = self::token($object, self::VARIABLE)->value;
+        $type = $object->get(self::TYPE);
 
-        if ($cnt === 1) {
-            assert($children[0] instanceof Value);
-
-            return $this->createClass(self::VARIABLE, $children[0]->value);
+        if ($type === null) {
+            return $this->createClass(self::VARIABLE, $name);
         }
 
-        if ($cnt === 2 || $cnt === 3) {
-            assert($children[0] instanceof Value);
-            assert($children[1] instanceof Value);
-            $opts = $children[2] ?? null;
-            assert($opts === null || $opts instanceof Result);
+        $options = $object->children[2] ?? null;
+        assert($options === null || $options instanceof Node);
 
-            return $this->createClass($children[1]->value, $children[0]->value, $opts);
-        }
-
-        throw InvalidMessageException::unexpectedStructure();
+        return $this->createClass($type->value, $name, $options);
     }
 
-    private function createClass(string $type, string $value, Result|null $options = null): ICUTypeInterface
+    private function createClass(string $type, string $value, Node|null $options = null): ICUTypeInterface
     {
         $class = $this->classes[$type] ?? throw InvalidMessageException::unknownType($type);
 
@@ -250,107 +254,46 @@ readonly class Parser
     /**
      * @return array<string, ICUTypeInterface[]|int>|ICUTypeInterface[]|string[]
      */
-    private function parseOptions(Result $options, string $type = ''): array
+    private function parseOptions(Node $options, string $type): array
     {
         return match ($options->name) {
-            self::SKELETON => $this->getSkeletonOptions($options->children),
-            self::NESTED => $this->getNestedOptions($options->children, $type),
-            self::PATTERN => $this->getTemplateOptions($options->children),
+            self::SKELETON => ['::', ...array_map(static fn (Node|Token $option): string => $option->text, $options->children)],
+            self::NESTED => $this->getNestedOptions($options, $type),
+            self::PATTERN => [$this->createClass(self::PATTERN, self::token($options, self::PATTERN)->value)],
             default => throw InvalidMessageException::unexpectedOptionType($options->name),
         };
     }
 
     /**
-     * @param array<Result|Value> $children
-     *
-     * @return string[]
-     */
-    private function getSkeletonOptions(array $children): array
-    {
-        $values = [];
-
-        foreach ($children as $child) {
-            assert($child instanceof Value);
-            $values[] = $child->value;
-        }
-
-        return array_merge(['::'], $values);
-    }
-
-    /**
-     * Parse nested plural/select options.
-     *
-     * @param array<Result|Value> $children
+     * Options of plural, select and selectordinal: key => message, and offset.
      *
      * @return array<string, ICUTypeInterface[]|int>
      */
-    private function getNestedOptions(array $children, string $type = ''): array
+    private function getNestedOptions(Node $nested, string $type): array
     {
         $result = [];
-        $supportsOffset = in_array($type, self::OFFSET_TYPES, true);
-        $firstKey = true;
 
-        foreach ($children as $child) {
-            assert($child instanceof Result);
-            assert($child->children[0] instanceof Value);
-            $key = $child->children[0]->value;
+        foreach ($nested->children as $child) {
+            if ($child instanceof Token) {
+                // offset:N, the first of the options
+                if (!in_array($type, self::OFFSET_TYPES, true)) {
+                    throw InvalidMessageException::invalidOption($child->text);
+                }
 
-            // StringParser glues "offset:N" with the following key (e.g. "offset:2one")
-            // because its exclude mechanism strips spaces instead of stopping.
-            // We split them here on the first option of offset-supporting types.
-            if ($supportsOffset && $firstKey && preg_match('/\\Aoffset:(\\d+)(.+)\\z/', $key, $m) === 1) {
-                $result['offset'] = (int) $m[1];
-                $key = $m[2];
-            } elseif ($supportsOffset && $firstKey && preg_match('/\\Aoffset:(\\d+)\\z/', $key, $m) === 1) {
-                $result['offset'] = (int) $m[1];
-                $firstKey = false;
+                $result['offset'] = (int) ($child->groups['value'] ?? 0);
 
                 continue;
             }
 
-            $firstKey = false;
+            $key = self::token($child, self::KEY)->value;
 
             if (isset($result[$key])) {
                 throw InvalidMessageException::duplicateOption($key);
             }
 
-            assert($child->children[1] instanceof Result);
-            $result[$key] = $this->parsePattern($child->children[1]->children);
-        }
-
-        return $result;
-    }
-
-    /**
-     * @param array<Result|Value> $children
-     *
-     * @return ICUTypeInterface[]
-     */
-    private function getTemplateOptions(array $children): array
-    {
-        $result = [];
-        $message = '';
-
-        foreach ($children as $child) {
-            if ($child->name === self::TEXT) {
-                assert($child instanceof Result);
-
-                if ($message !== '') {
-                    $result[] = $this->createClass(self::PATTERN, $message);
-                    $message = '';
-                }
-
-                /** @var list<Value> $textChildren */
-                $textChildren = $child->children;
-                $result[] = $this->createClass(self::TEXT, implode('', array_map(static fn (Value $v) => $v->value, $textChildren)));
-            } else {
-                assert($child instanceof Value);
-                $message .= $child->value;
-            }
-        }
-
-        if ($message !== '') {
-            $result[] = $this->createClass(self::PATTERN, $message);
+            $pattern = $child->get(self::PATTERN);
+            assert($pattern instanceof Node);
+            $result[$key] = $this->parsePattern($pattern->children);
         }
 
         return $result;
