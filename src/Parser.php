@@ -234,7 +234,7 @@ readonly class Parser
         $name = self::token($object, self::VARIABLE)->value;
         $type = $object->get(self::TYPE);
 
-        if ($type === null) {
+        if (!$type instanceof Token) {
             return $this->createClass(self::VARIABLE, $name);
         }
 
@@ -259,7 +259,7 @@ readonly class Parser
         return match ($options->name) {
             self::SKELETON => ['::', ...array_map(static fn (Node|Token $option): string => $option->text, $options->children)],
             self::NESTED => $this->getNestedOptions($options, $type),
-            self::PATTERN => [$this->createClass(self::PATTERN, self::token($options, self::PATTERN)->value)],
+            self::PATTERN => $this->parsePattern($options->children),
             default => throw InvalidMessageException::unexpectedOptionType($options->name),
         };
     }

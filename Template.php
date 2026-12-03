@@ -85,8 +85,13 @@ return new Grammar(
         'options' => Peg::choice(
             Peg::node(Parser::SKELETON, '::', Peg::many($ws, Peg::token(Parser::OPTION, Peg::pattern('[^\s{}]+')))),
             $cases('plural message', true),
-            // a style such as "short", "#,##0.00" or "dd/MM/yyyy 'at' HH:mm", up to the closing brace
-            Peg::node(Parser::PATTERN, Peg::token(Parser::PATTERN, Peg::pattern("(?:'[^']*+'|[^\\s{}'])(?:'[^']*+'|[^'{}\\s]++|\\s++(?!\\}))*+"))),
+            // a style such as "short", "#,##0.00" or "dd/MM/yyyy 'at' HH:mm": a pattern of the formatter,
+            // where every apostrophe quotes ('' is an apostrophe)
+            Peg::node(Parser::PATTERN, Peg::some(Peg::choice(
+                $quota,
+                Peg::node(Parser::TEXT, "'", Peg::many(Peg::choice($quota, Peg::token(Parser::TEXT, Peg::pattern("[^']++")))), "'"),
+                Peg::token(Parser::PATTERN, Peg::pattern("[^'{}]++")),
+            ))),
         ),
         // a message inside plural and selectordinal: # is the number
         'plural message' => Peg::many(Peg::choice($quota, $quoted('{}#'), Peg::ref('object'), $hash, $text('{}#', '{}#'))),

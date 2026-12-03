@@ -1109,6 +1109,8 @@ composer coverage   # phpunit with a text coverage report (needs pcov or xdebug)
   text; argument names may be Unicode (`{имя}`); an empty style (`{d, date, }`) is accepted.
 - Inside `select`, `'#` is plain text: an apostrophe quotes only before `{` and `}` there, `#` is special
   only in `plural` and `selectordinal`. Before, `'#'` in a select gave the text `#`.
+- Quoted text in a date, time or number style survives: `{d, date, 'at' HH:mm}` is parsed into Pattern and
+  Text parts of `Message` and written back as is (before, `{d, date, prefix 'quoted'}` came back broken).
 - Parse errors say where and what was expected: `Unexpected end of input at line 1, column 10, expected "," or "}".`
 - A long text is read in one step: a 100 000-character message parses in under a millisecond (it took
   0.6 s), the test corpus about twice as fast as before.

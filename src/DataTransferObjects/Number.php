@@ -9,7 +9,6 @@ use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeVariab
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Number\Skeleton;
 
 use function count;
-use function is_string;
 
 final readonly class Number implements ICUTypeInterface, ICUTypeVariableInterface
 {
@@ -42,9 +41,6 @@ final readonly class Number implements ICUTypeInterface, ICUTypeVariableInterfac
     /**
      * @param array<Pattern|string|Text> $options
      */
-    /**
-     * @param array<Pattern|string|Text> $options
-     */
     private static function makeOptions(array $options): Skeleton|Message
     {
         if ($options === []) {
@@ -68,14 +64,7 @@ final readonly class Number implements ICUTypeInterface, ICUTypeVariableInterfac
             }
         }
 
-        $messageArgs = array_map(
-            static fn (Pattern|string|Text $o): Pattern|Text => is_string($o)
-                ? new Pattern($o)
-                : ($o instanceof Pattern ? new Pattern(trim($o->value)) : $o),
-            $options,
-        );
-
-        return new Message(...$messageArgs);
+        return Message::fromParts($options);
     }
 
     /**

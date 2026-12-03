@@ -63,4 +63,19 @@ final class MessageTest extends TestCase
         $m = new Message(new Text("it's"));
         $this->assertSame("'it''s'", (string) $m);
     }
+
+    #[Test]
+    public function apostrophesOfAPatternAreDoubled(): void
+    {
+        $m = new Message(new Pattern("h'"));
+        $this->assertSame("h''", (string) $m);
+    }
+
+    #[Test]
+    public function fromPartsTrimsOnlyTheEnds(): void
+    {
+        $m = Message::fromParts([' prefix ', new Text('quoted'), new Pattern(' HH:mm '), new Pattern('  ')]);
+        $this->assertSame("prefix 'quoted' HH:mm", (string) $m);
+        $this->assertCount(3, $m->values);
+    }
 }

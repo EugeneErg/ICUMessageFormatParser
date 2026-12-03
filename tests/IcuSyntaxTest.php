@@ -20,22 +20,26 @@ use PHPUnit\Framework\TestCase;
 final class IcuSyntaxTest extends TestCase
 {
     /**
-     * @param array<string, int|string> $values
+     * @param array<string, float|int|string> $values
      */
     #[Test]
     #[DataProvider('provideFormatsLikeIntlCases')]
     #[RequiresPhpExtension('intl')]
-    public function formatsLikeIntl(string $message, array $values, string $expected): void
+    public function formatsLikeIntl(string $message, array $values, string|null $expected): void
     {
-        $this->assertSame($expected, msgfmt_format_message('en', $message, $values));
+        $original = msgfmt_format_message('en', $message, $values);
+
+        if ($expected !== null) {
+            $this->assertSame($expected, $original);
+        }
 
         $rebuilt = (string) (new Parser())->parse($message);
 
-        $this->assertSame($expected, msgfmt_format_message('en', $rebuilt, $values), $rebuilt);
+        $this->assertSame($original, msgfmt_format_message('en', $rebuilt, $values), $rebuilt);
     }
 
     /**
-     * @return iterable<string, array{string, array<string, int|string>, string}>
+     * @return iterable<string, array{string, array<string, float|int|string>, string|null}>
      */
     public static function provideFormatsLikeIntlCases(): iterable
     {
@@ -55,22 +59,33 @@ final class IcuSyntaxTest extends TestCase
 
         yield 'empty style' => ['{n, number, }', ['n' => 5], '5'];
 
+        // dates depend on the time zone: compared with intl only
+        yield 'date style with quoted text' => ["{d, date, 'on' dd.MM.yyyy 'at' HH:mm}", ['d' => 0], null];
+
+        yield 'time style with an apostrophe' => ["{d, time, h 'o''clock'}", ['d' => 0], null];
+
+        // intl keeps the space after the comma in the formatter pattern
+
+        yield 'number style' => ['{n, number, #,##0.00}', ['n' => 1234.5], ' 1,234.50'];
+
         yield 'offset' => ['{n, plural, offset:1 =0 {none} one {one more} other {# more}}', ['n' => 3], '2 more'];
     }
 
     #[Test]
     public function saysWhereTheErrorIs(): void
     {
+        $previous = null;
+
         try {
             (new Parser())->parse("Hello\n{n, plural, one {x} other {y}");
-            $this->fail('No exception.');
         } catch (InvalidMessageException $exception) {
             $previous = $exception->getPrevious();
-            $this->assertInstanceOf(ParseException::class, $previous);
-            $this->assertSame(2, $previous->lineNumber);
-            $this->assertSame(30, $previous->column);
-            $this->assertSame('Unexpected end of input at line 2, column 30, expected an option key or "}".', $previous->getMessage());
         }
+
+        $this->assertInstanceOf(ParseException::class, $previous);
+        $this->assertSame(2, $previous->lineNumber);
+        $this->assertSame(30, $previous->column);
+        $this->assertSame('Unexpected end of input at line 2, column 30, expected an option key or "}".', $previous->getMessage());
     }
 
     #[Test]
