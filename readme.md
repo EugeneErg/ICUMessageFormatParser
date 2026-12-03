@@ -931,7 +931,8 @@ use EugeneErg\ICUMessageFormatParser\Exceptions\InvalidMessageException;
 try {
     $parser->parse('{unclosed');
 } catch (InvalidMessageException $e) {
-    // 'Invalid ICU message "{unclosed": …' — the parser error is available as $e->getPrevious()
+    // 'Invalid ICU message "{unclosed": Unexpected end of input at line 1, column 10, expected "," or "}".'
+    // the parser error (line, column, expected) is $e->getPrevious(), an EugeneErg\PegParser\Exceptions\ParseException
 }
 
 $parser->parse('{x, select, a {1} a {2} other {3}}'); // Duplicate option key "a".
@@ -1099,6 +1100,25 @@ composer coverage   # phpunit with a text coverage report (needs pcov or xdebug)
 ---
 
 ## Upgrade notes
+
+- The grammar is a PEG grammar of [eugene-erg/peg-parser](https://github.com/EugeneErg/peg-parser) instead of
+  `eugene-erg/string-parser`. A custom grammar file given to `new Parser($parserPath)` must return
+  `EugeneErg\PegParser\Grammar` (see `Template.php`).
+- Parsing follows ICU (checked against php-intl on 40 000 messages): spaces around names, types and
+  styles are allowed (`{ n , number }`); `}` outside of an argument and an apostrophe left open at the end are
+  text; argument names may be Unicode (`{имя}`); an empty style (`{d, date, }`) is accepted.
+- Inside `select`, `'#` is plain text: an apostrophe quotes only before `{` and `}` there, `#` is special
+  only in `plural` and `selectordinal`. Before, `'#'` in a select gave the text `#`.
+- Quoted text in a date, time or number style survives: `{d, date, 'at' HH:mm}` is parsed into Pattern and
+  Text parts of `Message` and written back as is (before, `{d, date, prefix 'quoted'}` came back broken).
+- A custom style (`Message`) is written exactly as it was read, spaces included: intl keeps them in the
+  formatter pattern, `{n,number,#,##0.00}` formats `3.00` and `{n, number, #,##0.00}` formats ` 3.00`.
+  A `Message` built in code is written right after the comma: `new Message(new Pattern('MM/dd/yyyy'))`
+  gives `{d, date,MM/dd/yyyy}`; start the pattern with a space to get `{d, date, MM/dd/yyyy}`.
+- Parse errors say where and what was expected: `Unexpected end of input at line 1, column 10, expected "," or "}".`
+- A long text is read in one step: a 100 000-character message parses in under a millisecond (it took
+  0.6 s), the test corpus about twice as fast as before.
+- `Parser::END` is no longer used (deprecated).
 
 - `Parser::casesToTypes()` now returns the **compact** message by default. Pass `new TreeCasesAssembler()` (per call or to the constructor) for the previous layout. Both outputs are equivalent.
 - The `other` choice in `Variant::$cases` is the list of excluded options instead of `null` (`null` is still accepted on input).

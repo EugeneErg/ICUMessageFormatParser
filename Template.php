@@ -2,148 +2,101 @@
 
 declare(strict_types = 1);
 
-use EugeneErg\ICUMessageFormatParser\Parser;
-use EugeneErg\StringParser\DataTransferObjects\Item;
-use EugeneErg\StringParser\DataTransferObjects\Root;
+/*
+ * The grammar of an ICU MessageFormat message (PEG, see eugene-erg/peg-parser).
+ *
+ * message = (quota | quoted | object | text)*
+ * object  = "{" name ("," type ("," options)?)? "}"
+ * options = plural style | select style | skeleton | nested | style
+ * nested  = ("offset:" number)? (key "{" message "}")+
+ *
+ * Apostrophes follow ICU's DOUBLE_OPTIONAL mode: '' is an apostrophe; a single apostrophe starts a
+ * quoted literal only before a syntax character: { and }, and # inside plural and selectordinal
+ * options. Anywhere else it is plain text. A quoted literal ends at the next single apostrophe or at
+ * the end of the message. A closing brace outside of an argument is plain text.
+ */
 
-$quota = new Item(
-    startPattern: '\'(?=\')',
-    endPattern: '\'',
-    includeStart: false,
-    includeEnd: true,
-    save: null,
+use EugeneErg\ICUMessageFormatParser\Parser;
+use EugeneErg\PegParser\Expressions\Expression;
+use EugeneErg\PegParser\Grammar;
+use EugeneErg\PegParser\Peg;
+
+$ws = Peg::pattern('\s*');
+$quota = Peg::token(Parser::QUOTA, "''", "'");
+$quoted = static fn (string $syntax): Expression => Peg::node(
+    Parser::TEXT,
+    "'",
+    Peg::and(Peg::pattern('[' . $syntax . ']')),
+    Peg::many(Peg::choice($quota, Peg::token(Parser::TEXT, Peg::pattern("[^']++")))),
+    Peg::choice("'", Peg::end()),
 );
-$root = new Root(
-    name: Parser::PATTERN,
-    exclude: null,
-    children: [
-        Parser::QUOTA => $quota,
-        // a single apostrophe quotes only before a syntax character (ICU DOUBLE_OPTIONAL):
-        // "Don't" is plain text, "'{'" is a literal brace
-        Parser::TEXT => new Item(
-            startPattern: '\'(?=[\{\}])',
-            // decided one character later, so "''" inside is a quote, not the end
-            // (Parser appends Parser::END, so a quote at the very end is closed too)
-            endPattern: '\'(?!\'|\z)',
-            includeStart: false,
-            includeEnd: true,
-            save: true,
-            exclude: '\'',
-            children: [Parser::QUOTA => $quota],
-        ),
-        Parser::OBJECT => new Item(
-            startPattern: '\\{',
-            endPattern: '\\}',
-            exclude: '[\\s\\}]',
-            children: [
-                Parser::VARIABLE => new Item(
-                    startPattern: '[a-zA-Z_0-9]',
-                    endPattern: '[\\s\\}]',
-                    includeStart: true,
-                    includeEnd: false,
-                    save: null,
-                    exception: '[^a-zA-Z_0-9]',
-                    children: [
-                        Parser::TYPE => new Item(
-                            startPattern: ',',
-                            endPattern: '[\\}]',
-                            includeEnd: false,
-                            save: null,
-                            exception: '[^a-zA-Z_]',
-                            children: [
-                                Parser::OPTIONS => new Item(
-                                    startPattern: ',',
-                                    endPattern: '[\\}]',
-                                    includeEnd: false,
-                                    save: null,
-                                    exception: '.',
-                                    children: [
-                                        Parser::NESTED => new Item(
-                                            startPattern: '\\A.*[=\\{]',
-                                            endPattern: '\\}',
-                                            includeStart: true,
-                                            includeEnd: false,
-                                            children: [
-                                                Parser::OPTION => new Item(
-                                                    startPattern: '[a-zA-Z_=]',
-                                                    endPattern: '\\}',
-                                                    includeStart: true,
-                                                    includeEnd: true,
-                                                    exclude: '[\\s\\}]',
-                                                    children: [
-                                                        Parser::PATTERN => new Item(
-                                                            startPattern: '\\{',
-                                                            endPattern: '\\}',
-                                                            includeStart: false,
-                                                            includeEnd: false,
-                                                            exclude: null,
-                                                            children: [
-                                                                Parser::QUOTA => $quota,
-                                                                Parser::TEXT => new Item(
-                                                                    startPattern: '\'(?=[\\{\\}#])',
-                                                                    endPattern: '\'(?!\'|\\z)',
-                                                                    includeStart: false,
-                                                                    includeEnd: true,
-                                                                    save: true,
-                                                                    exclude: '\'',
-                                                                    children: [Parser::QUOTA => $quota],
-                                                                ),
-                                                                Parser::VARIABLE => new Item(
-                                                                    startPattern: '#',
-                                                                    endPattern: '.',
-                                                                    includeStart: true,
-                                                                    includeEnd: true,
-                                                                    save: true,
-                                                                ),
-                                                                Parser::OBJECT => &$class,
-                                                            ],
-                                                        ),
-                                                    ],
-                                                ),
-                                            ],
-                                        ),
-                                        Parser::SKELETON => new Item(
-                                            startPattern: '\\A\\s*::',
-                                            endPattern: '\\}',
-                                            includeEnd: false,
-                                            children: [
-                                                Parser::OPTION => new Item(
-                                                    startPattern: '[^\\s\\}]',
-                                                    endPattern: '(?:(?<!\\s)(?<!\\A))\\s|\\}',
-                                                    includeStart: true,
-                                                    includeEnd: false,
-                                                    save: null,
-                                                ),
-                                            ],
-                                        ),
-                                        Parser::PATTERN => new Item(
-                                            startPattern: '\\A.+[\'\\}]',
-                                            endPattern: '\\}',
-                                            includeStart: true,
-                                            includeEnd: false,
-                                            exclude: null,
-                                            children: [
-                                                Parser::QUOTA => $quota,
-                                                Parser::TEXT => new Item(
-                                                    startPattern: '\'(?!\'|\\z)',
-                                                    endPattern: '\'(?!\'|\\z)',
-                                                    includeStart: false,
-                                                    includeEnd: true,
-                                                    exclude: '\'',
-                                                    children: [Parser::QUOTA => $quota],
-                                                ),
-                                            ],
-                                        ),
-                                    ],
-                                ),
-                            ],
-                        ),
-                    ],
-                ),
-            ],
+// plain text: anything but the syntax characters; an apostrophe that does not start a quote is text
+// (possessive, so a long text is one cheap match)
+$text = static fn (string $quoting, string $syntax): Expression => Peg::token(
+    Parser::PATTERN,
+    Peg::pattern("(?=[^" . $syntax . "])(?!'[" . $quoting . "'])[^'" . $syntax . "]*+(?:'(?![" . $quoting . "'])[^'" . $syntax . "]*+)*+"),
+);
+$hash = Peg::token(Parser::VARIABLE, '#');
+$type = static fn (string $pattern): Expression => Peg::token(Parser::TYPE, Peg::pattern('(?:' . $pattern . ')(?![a-zA-Z_])'));
+$cases = static fn (string $message, bool $offset): Expression => Peg::node(
+    Parser::NESTED,
+    ...[
+        ...($offset ? [Peg::optional(Peg::token(Parser::OFFSET, Peg::pattern('offset:\s*(?<value>\d+)')), $ws)] : []),
+        Peg::some(
+            Peg::node(
+                Parser::OPTION,
+                Peg::expected('an option key', Peg::token(Parser::KEY, Peg::pattern('[^\s{}]+'))),
+                $ws,
+                Peg::node(Parser::PATTERN, '{', Peg::ref($message), '}'),
+            ),
+            $ws,
         ),
     ],
 );
-$class = $root->children[Parser::OBJECT];
 
-return $root;
+return new Grammar(
+    rules: [
+        'message' => Peg::many(Peg::choice($quota, $quoted('{}'), Peg::ref('object'), $text('{}', '{'))),
+        'object' => Peg::node(
+            Parser::OBJECT,
+            '{',
+            $ws,
+            Peg::expected('an argument name', Peg::token(Parser::VARIABLE, Peg::pattern('[\p{L}\p{M}\p{N}_]+'))),
+            $ws,
+            Peg::optional(
+                ',',
+                $ws,
+                Peg::choice(
+                    Peg::seq($type('plural|selectordinal'), $ws, ',', $ws, $cases('plural message', true)),
+                    Peg::seq($type('select'), $ws, ',', $ws, $cases('select message', false)),
+                    Peg::seq(
+                        // plural, selectordinal and select are only read above
+                        Peg::expected('an argument type', $type('(?!(?:plural|selectordinal|select)(?![a-zA-Z_]))[a-zA-Z_]+')),
+                        $ws,
+                        // the style may be empty: {d, date, }
+                        Peg::optional(',', Peg::optional(Peg::ref('options'))),
+                    ),
+                ),
+                $ws,
+            ),
+            '}',
+        ),
+        // options of the other types, the custom ones included
+        'options' => Peg::choice(
+            Peg::seq($ws, Peg::node(Parser::SKELETON, '::', Peg::many($ws, Peg::token(Parser::OPTION, Peg::pattern('[^\s{}]+'))))),
+            Peg::seq($ws, $cases('plural message', true)),
+            // a style such as "short", "#,##0.00" or "dd/MM/yyyy 'at' HH:mm": a pattern of the formatter,
+            // where every apostrophe quotes ('' is an apostrophe); its spaces are kept, intl keeps them too
+            Peg::node(Parser::PATTERN, Peg::some(Peg::choice(
+                $quota,
+                Peg::node(Parser::TEXT, "'", Peg::many(Peg::choice($quota, Peg::token(Parser::TEXT, Peg::pattern("[^']++")))), "'"),
+                Peg::token(Parser::PATTERN, Peg::pattern("[^'{}]++")),
+            ))),
+        ),
+        // a message inside plural and selectordinal: # is the number
+        'plural message' => Peg::many(Peg::choice($quota, $quoted('{}#'), Peg::ref('object'), $hash, $text('{}#', '{}#'))),
+        // a message inside select: # is plain text
+        'select message' => Peg::many(Peg::choice($quota, $quoted('{}'), Peg::ref('object'), $text('{}', '{}'))),
+    ],
+    start: 'message',
+);

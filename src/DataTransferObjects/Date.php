@@ -8,7 +8,6 @@ use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeInterf
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeVariableInterface;
 
 use function count;
-use function is_string;
 
 final readonly class Date implements ICUTypeInterface, ICUTypeVariableInterface
 {
@@ -18,6 +17,11 @@ final readonly class Date implements ICUTypeInterface, ICUTypeVariableInterface
 
     public function __toString(): string
     {
+        if ($this->format instanceof Message) {
+            // the formatter pattern as written: intl keeps its spaces
+            return '{' . $this->value . ', date,' . $this->format . '}';
+        }
+
         $option = $this->makeOption();
 
         return '{' . $this->value . ', date' . ($option === null ? '' : ', ' . $option) . '}';
@@ -30,7 +34,7 @@ final readonly class Date implements ICUTypeInterface, ICUTypeVariableInterface
     }
 
     /**
-     * @param array<Pattern|string> $options
+     * @param array<Pattern|string|Text> $options
      */
     private static function makeOptions(array $options): DateTimeFormat|Message|string
     {
@@ -45,22 +49,16 @@ final readonly class Date implements ICUTypeInterface, ICUTypeVariableInterface
         }
 
         $firstOption = $options[0];
-        $firstValue = $firstOption instanceof Pattern ? $firstOption->value : $firstOption;
 
-        if (count($options) === 1) {
-            $format = DateTimeFormat::tryFrom(trim($firstValue));
+        if (count($options) === 1 && !$firstOption instanceof Text) {
+            $format = DateTimeFormat::tryFrom(trim($firstOption instanceof Pattern ? $firstOption->value : $firstOption));
 
             if ($format !== null) {
                 return $format;
             }
         }
 
-        $messageArgs = array_map(
-            static fn (Pattern|string $o): Pattern => is_string($o) ? new Pattern($o) : new Pattern(trim($o->value)),
-            $options,
-        );
-
-        return new Message(...$messageArgs);
+        return Message::fromParts($options);
     }
 
     public function getAllVariants(array $cases = []): array
@@ -88,10 +86,6 @@ final readonly class Date implements ICUTypeInterface, ICUTypeVariableInterface
             return $this->format->value;
         }
 
-        if (is_string($this->format)) {
-            return '::' . $this->format;
-        }
-
-        return (string) $this->format;
+        return '::' . $this->format;
     }
 }

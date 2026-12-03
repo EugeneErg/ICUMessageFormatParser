@@ -62,9 +62,10 @@ final class DateTimeTest extends TestCase
     #[Test]
     public function dateMessageOption(): void
     {
+        // the pattern is written as given: intl would print a space put after the comma
         $msg = new Message(new Pattern('MM/dd/yyyy'));
         $d = new Date('ts', $msg);
-        $this->assertSame('{ts, date, MM/dd/yyyy}', (string) $d);
+        $this->assertSame('{ts, date,MM/dd/yyyy}', (string) $d);
     }
 
     #[Test]

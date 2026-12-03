@@ -9,7 +9,6 @@ use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeVariab
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Number\Skeleton;
 
 use function count;
-use function is_string;
 
 final readonly class Number implements ICUTypeInterface, ICUTypeVariableInterface
 {
@@ -19,13 +18,16 @@ final readonly class Number implements ICUTypeInterface, ICUTypeVariableInterfac
 
     public function __toString(): string
     {
+        if ($this->options instanceof Message) {
+            // the formatter pattern as written: intl keeps its spaces
+            return '{' . $this->value . ', number,' . $this->options . '}';
+        }
+
         $optionStr = (string) $this->options;
 
         // When Skeleton was created from explicit '::' syntax, ensure '::' prefix is preserved
-        if ($this->fromExplicitSkeleton && $this->options instanceof Skeleton) {
-            if (!str_starts_with($optionStr, '::')) {
-                $optionStr = '::' . $optionStr;
-            }
+        if ($this->fromExplicitSkeleton && !str_starts_with($optionStr, '::')) {
+            $optionStr = '::' . $optionStr;
         }
 
         return '{' . $this->value . ', number' . ($optionStr === '' ? '' : ', ' . $optionStr) . '}';
@@ -39,9 +41,6 @@ final readonly class Number implements ICUTypeInterface, ICUTypeVariableInterfac
         return new self($value, self::makeOptions($options), $fromExplicitSkeleton);
     }
 
-    /**
-     * @param array<Pattern|string|Text> $options
-     */
     /**
      * @param array<Pattern|string|Text> $options
      */
@@ -68,14 +67,7 @@ final readonly class Number implements ICUTypeInterface, ICUTypeVariableInterfac
             }
         }
 
-        $messageArgs = array_map(
-            static fn (Pattern|string|Text $o): Pattern|Text => is_string($o)
-                ? new Pattern($o)
-                : ($o instanceof Pattern ? new Pattern(trim($o->value)) : $o),
-            $options,
-        );
-
-        return new Message(...$messageArgs);
+        return Message::fromParts($options);
     }
 
     /**
